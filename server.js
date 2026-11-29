@@ -432,6 +432,29 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
   }
 });
 
+app.post('/api/chat/:id/react', authMiddleware, async (req, res) => {
+  try {
+    const cid = Number(req.params.id);
+    const { emoji } = req.body || {};
+    const allowed = ['👍', '❤️', '😄', '🔥'];
+    if (!allowed.includes(emoji)) return res.status(400).json({ error: 'Emoji không hợp lệ.' });
+    const { rows } = await pool.query('SELECT channel, reactions_json FROM chat_messages WHERE id = $1', [cid]);
+    if (!rows[0]) return res.status(404).json({ error: 'Không tìm thấy tin nhắn.' });
+    const rx = rows[0].reactions_json || {};
+    const list = Array.isArray(rx[emoji]) ? rx[emoji] : [];
+    const uname = req.user.username;
+    const idx = list.indexOf(uname);
+    if (idx >= 0) list.splice(idx, 1); else list.push(uname);
+    rx[emoji] = list;
+    await pool.query('UPDATE chat_messages SET reactions_json = $1 WHERE id = $2', [JSON.stringify(rx), cid]);
+    const payload = JSON.stringify({ type: 'chat_react', channel: rows[0].channel, msgId: cid, reactions: rx });
+    wss.clients.forEach(c => { if (c.readyState === 1) c.send(payload); });
+    res.json({ ok: true, reactions: rx });
+  } catch {
+    res.status(500).json({ error: 'Lỗi thả cảm xúc chat.' });
+  }
+});
+
 // 2f. Synced Direct Messages (1-1 between Real Users)
 app.get('/api/dm', authMiddleware, async (req, res) => {
   try {

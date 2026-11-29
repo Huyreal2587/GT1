@@ -6270,31 +6270,38 @@
 
         const mine = calcSum(state.examBest);
         const rows = [{ name: myName, score: mine.score, timeSec: mine.timeSec, isMe: true }];
-        const seenNames = new Set([myName.toLowerCase(), (currentUser || '').toLowerCase()]);
-        if (Array.isArray(window.__serverLbUsers)) {
+        const seenNames = new Set([myName.toLowerCase(), (currentUser || '').toLowerCase()].filter(Boolean));
+        if (getServerApiBase() && Array.isArray(window.__serverLbUsers)) {
           window.__serverLbUsers.forEach(su => {
             const uname = String(su.username || '');
-            if (!uname || seenNames.has(uname.toLowerCase()) || isNpcAccount(uname)) return;
+            const disp = String(su.display_name || uname);
+            if (!uname || isNpcAccount(uname) || isNpcAccount(disp)) return;
+            if (seenNames.has(uname.toLowerCase()) || seenNames.has(disp.toLowerCase())) return;
             seenNames.add(uname.toLowerCase());
-            const disp = su.display_name || uname;
+            seenNames.add(disp.toLowerCase());
             const stJson = su.state_json || {};
             const s = calcSum(stJson.examBest || {});
             rows.push({ name: disp, score: s.score, timeSec: s.timeSec });
           });
+        } else if (!getServerApiBase()) {
+          try {
+            const users = getAccounts();
+            Object.entries(users).forEach(([k, accObj]) => {
+              const uname = (accObj && accObj.username) || k;
+              if (accObj && accObj.isNpc) return;
+              if (seenNames.has(k.toLowerCase()) || seenNames.has(uname.toLowerCase()) || isNpcAccount(uname)) return;
+              const raw = localStorage.getItem(getUserStorageKey(uname));
+              const parsed = raw ? JSON.parse(raw) : {};
+              const disp = (parsed.profile && parsed.profile.name) || uname;
+              if (isNpcAccount(disp) || seenNames.has(disp.toLowerCase())) return;
+              seenNames.add(k.toLowerCase());
+              seenNames.add(uname.toLowerCase());
+              seenNames.add(disp.toLowerCase());
+              const s = calcSum(parsed.examBest || {});
+              rows.push({ name: disp, score: s.score, timeSec: s.timeSec });
+            });
+          } catch (e) {}
         }
-        try {
-          const users = getAccounts();
-          Object.keys(users).forEach(uname => {
-            if (seenNames.has(uname.toLowerCase()) || isNpcAccount(uname)) return;
-            const raw = localStorage.getItem(getUserStorageKey(uname));
-            const parsed = raw ? JSON.parse(raw) : {};
-            const disp = (parsed.profile && parsed.profile.name) || uname;
-            if (isNpcAccount(disp)) return;
-            seenNames.add(uname.toLowerCase());
-            const s = calcSum(parsed.examBest || {});
-            rows.push({ name: disp, score: s.score, timeSec: s.timeSec });
-          });
-        } catch (e) {}
         return rows.sort((a, b) => b.score - a.score || (a.timeSec || 99999) - (b.timeSec || 99999));
       };
 
@@ -7725,11 +7732,20 @@
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.messages)) {
-            __serverChatCache[ch] = data.messages.map(m => ({ user: m.sender, text: m.message, isAnon: m.is_anon }));
+            __serverChatCache[ch] = data.messages.map(m => ({ id: m.id, user: m.sender, text: m.message, isAnon: m.is_anon, reactions: m.reactions_json || {} }));
             renderActiveChatBox(true);
           }
         }
       } catch {}
+    }
+    function renderChatEmojiBar(rxObj, msgIdx, msgId) {
+      const rx = rxObj || {};
+      const me = (currentUser || state.profile.name || 'Bạn').toLowerCase();
+      return ['👍', '❤️', '😄', '🔥'].map(em => {
+        const arr = Array.isArray(rx[em]) ? rx[em] : [];
+        const active = arr.some(u => String(u).toLowerCase() === me);
+        return `<button type="button" data-cidx="${msgIdx}" data-cid="${msgId || ''}" data-emoji="${em}" class="btn-chat-react inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] transition ${active ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200' : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500'}">${em}${arr.length ? ` <span>${arr.length}</span>` : ''}</button>`;
+      }).join('');
     }
     function renderActiveChatBox(skipFetch = false) {
       const chatBox = document.getElementById('squad-chat-messages');
@@ -7743,23 +7759,63 @@
         const sq = getActiveSquad();
         msgs = (ch && __serverChatCache[ch] && __serverChatCache[ch].length) ? __serverChatCache[ch] : (sq ? (sq.chat || []) : []);
       }
-      chatBox.innerHTML = msgs.length ? msgs.map(m => `
-        <div class="p-2 rounded-lg bg-slate-900/70">
-          ${m.isAnon || m.user === 'Hệ thống'
-            ? `<span class="font-bold ${m.user === 'Hệ thống' ? 'text-amber-300' : 'text-violet-300'}">${escapeHtml(m.user)}:</span>`
-            : `<button data-view-user="${escapeHtml(m.user)}" class="btn-view-user font-bold text-indigo-300 hover:underline">${escapeHtml(m.user)}:</button>`}
-          <span class="text-slate-200"> ${escapeHtml(m.text)}</span>
+      chatBox.innerHTML = msgs.length ? msgs.map((m, idx) => `
+        <div class="p-2 rounded-lg bg-slate-900/70 space-y-1">
+          <div>
+            ${m.isAnon || m.user === 'Hệ thống'
+              ? `<span class="font-bold ${m.user === 'Hệ thống' ? 'text-amber-300' : 'text-violet-300'}">${escapeHtml(m.user)}:</span>`
+              : `<button data-view-user="${escapeHtml(m.user)}" class="btn-view-user font-bold text-indigo-300 hover:underline">${escapeHtml(m.user)}:</button>`}
+            <span class="text-slate-200"> ${escapeHtml(m.text)}</span>
+          </div>
+          <div class="flex flex-wrap gap-1">${renderChatEmojiBar(m.reactions, idx, m.id)}</div>
         </div>
       `).join('') : `<div class="text-slate-500 text-center py-8">${activeChatMode === 'global' ? 'Chưa có tin nhắn Toàn Server nào. Hãy gửi lời chào!' : 'Chưa có tin nhắn nhóm.'}</div>`;
       chatBox.querySelectorAll('.btn-view-user').forEach(b => b.onclick = () => openUserProfileModal(b.dataset.viewUser));
+      chatBox.querySelectorAll('.btn-chat-react').forEach(b => {
+        b.onclick = () => {
+          const cid = b.dataset.cid;
+          const cidx = Number(b.dataset.cidx);
+          const emoji = b.dataset.emoji;
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token && cid && /^\d+$/.test(cid)) {
+            fetch(base + '/api/chat/' + cid + '/react', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+              body: JSON.stringify({ emoji })
+            }).then(() => fetchChannelChat(ch)).catch(() => {});
+            return;
+          }
+          const targetMsg = msgs[cidx];
+          if (!targetMsg) return;
+          targetMsg.reactions = targetMsg.reactions || {};
+          const arr = Array.isArray(targetMsg.reactions[emoji]) ? targetMsg.reactions[emoji] : [];
+          const me = currentUser || state.profile.name || 'Bạn';
+          const i = arr.indexOf(me);
+          if (i >= 0) arr.splice(i, 1); else arr.push(me);
+          targetMsg.reactions[emoji] = arr;
+          if (activeChatMode === 'global') localStorage.setItem('gt1_global_chat_v1', JSON.stringify(msgs));
+          else saveState();
+          renderActiveChatBox(true);
+        };
+      });
       chatBox.scrollTop = chatBox.scrollHeight;
       renderMath(chatBox);
     }
     window.__onServerChatMsg = (msg) => {
       if (!msg || !msg.channel || !msg.message) return;
       if (!__serverChatCache[msg.channel]) __serverChatCache[msg.channel] = [];
-      __serverChatCache[msg.channel].push({ user: msg.message.sender, text: msg.message.message, isAnon: msg.message.is_anon });
+      __serverChatCache[msg.channel].push({ id: msg.message.id, user: msg.message.sender, text: msg.message.message, isAnon: msg.message.is_anon, reactions: msg.message.reactions_json || {} });
       if (msg.channel === getCurrentChatChannel()) renderActiveChatBox(true);
+    };
+    window.__onServerChatReact = (msg) => {
+      if (!msg || !msg.channel || !msg.msgId) return;
+      const list = __serverChatCache[msg.channel];
+      if (!Array.isArray(list)) return;
+      const item = list.find(x => Number(x.id) === Number(msg.msgId));
+      if (item) {
+        item.reactions = msg.reactions || {};
+        if (msg.channel === getCurrentChatChannel()) renderActiveChatBox(true);
+      }
     };
     document.querySelectorAll('.chat-mode-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -8313,17 +8369,37 @@
           </div>
         `).join('') + (realFriends.length === 0 ? '<div class="text-[11px] text-slate-400 italic pt-1">NPC không tham gia BXH. Hãy kết bạn với tài khoản thật để đua hạng!</div>' : '');
       } else {
+        syncServerLeaderboardsIfNeeded(renderFriendsAndLeagues);
         const members = [{ name: myName, xp: state.xp, isMe: true }];
-        try {
-          const users = getAccounts();
-          Object.keys(users).forEach(uname => {
-            if (uname === currentUser || isNpcAccount(uname)) return;
-            const raw = localStorage.getItem(getUserStorageKey(uname));
-            const parsed = raw ? JSON.parse(raw) : {};
-            const disp = (parsed.profile && parsed.profile.name) || uname;
-            if (!isNpcAccount(disp)) members.push({ name: disp, xp: parsed.xp || 0 });
+        const seenComm = new Set([myName.toLowerCase(), (currentUser || '').toLowerCase()].filter(Boolean));
+        if (getServerApiBase() && Array.isArray(window.__serverLbUsers)) {
+          window.__serverLbUsers.forEach(su => {
+            const uname = String(su.username || '');
+            const disp = String(su.display_name || uname);
+            if (!uname || isNpcAccount(uname) || isNpcAccount(disp)) return;
+            if (seenComm.has(uname.toLowerCase()) || seenComm.has(disp.toLowerCase())) return;
+            seenComm.add(uname.toLowerCase());
+            seenComm.add(disp.toLowerCase());
+            members.push({ name: disp, xp: Number(su.xp || 0) });
           });
-        } catch (e) {}
+        } else if (!getServerApiBase()) {
+          try {
+            const users = getAccounts();
+            Object.entries(users).forEach(([k, accObj]) => {
+              const uname = (accObj && accObj.username) || k;
+              if (accObj && accObj.isNpc) return;
+              if (seenComm.has(k.toLowerCase()) || seenComm.has(uname.toLowerCase()) || isNpcAccount(uname)) return;
+              const raw = localStorage.getItem(getUserStorageKey(uname));
+              const parsed = raw ? JSON.parse(raw) : {};
+              const disp = (parsed.profile && parsed.profile.name) || uname;
+              if (isNpcAccount(disp) || seenComm.has(disp.toLowerCase())) return;
+              seenComm.add(k.toLowerCase());
+              seenComm.add(uname.toLowerCase());
+              seenComm.add(disp.toLowerCase());
+              members.push({ name: disp, xp: parsed.xp || 0 });
+            });
+          } catch (e) {}
+        }
         members.sort((a, b) => b.xp - a.xp);
 
         lbEl.innerHTML = members.map((m, i) => `
@@ -10050,6 +10126,8 @@
               if (typeof window.__onServerChatMsg === 'function') window.__onServerChatMsg(msg);
             } else if (msg.type === 'dm_msg') {
               if (typeof window.__onServerDmMsg === 'function') window.__onServerDmMsg(msg);
+            } else if (msg.type === 'chat_react') {
+              if (typeof window.__onServerChatReact === 'function') window.__onServerChatReact(msg);
             }
           } catch {}
         };

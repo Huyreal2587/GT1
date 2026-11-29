@@ -189,6 +189,26 @@ app.put('/api/state', authMiddleware, async (req, res) => {
   }
 });
 
+// 2a. Online Real Users List (for Friend Requests)
+app.get('/api/online-users', authMiddleware, async (req, res) => {
+  try {
+    const now = Date.now();
+    const ids = new Set(onlineSockets.keys());
+    for (const [uid, ts] of httpHeartbeats.entries()) {
+      if (now - ts <= 25000) ids.add(uid);
+    }
+    ids.delete(req.user.id);
+    if (ids.size === 0) return res.json({ users: [] });
+    const { rows } = await pool.query(
+      'SELECT id, username, role, display_name, xp FROM users WHERE id = ANY($1::bigint[]) AND banned = FALSE ORDER BY xp DESC LIMIT 100',
+      [Array.from(ids)]
+    );
+    res.json({ users: rows });
+  } catch {
+    res.status(500).json({ error: 'Lỗi tải danh sách người dùng online.' });
+  }
+});
+
 // 2b. Admin Server Management Endpoints
 app.get('/api/admin/accounts', authMiddleware, async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền.' });

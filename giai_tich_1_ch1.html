@@ -696,10 +696,21 @@
                 </button>
               </div>
             </div>
-            <form id="add-friend-form" class="flex gap-2">
-              <input id="add-friend-input" type="text" placeholder="Nhập tên tài khoản để kết bạn..." class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
+            <form id="add-friend-form" class="flex flex-wrap gap-1.5">
+              <input id="add-friend-input" type="text" placeholder="Nhập tên hoặc bấm Xem Online..." class="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
+              <button id="btn-toggle-online-users" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-semibold shrink-0" title="Xem danh sách người dùng thật đang online">👥 Online</button>
               <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0">+ Kết bạn</button>
             </form>
+            <div id="online-users-dropdown" class="hidden p-3 rounded-xl bg-slate-950/85 border border-cyan-500/35 space-y-2">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-bold text-cyan-300">🟢 Người dùng thật đang Online</span>
+                <div class="flex items-center gap-1.5">
+                  <button id="btn-refresh-online-users" type="button" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">🔄</button>
+                  <button id="btn-close-online-users" type="button" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">×</button>
+                </div>
+              </div>
+              <div id="online-users-picker-list" class="space-y-1.5 max-h-40 overflow-y-auto pr-1 text-xs"></div>
+            </div>
             <div id="friend-requests-box" class="space-y-2"></div>
             <div id="friends-list" class="space-y-2.5 max-h-56 overflow-y-auto pr-1"></div>
           </div>
@@ -801,6 +812,23 @@
           <button data-stall="equipment" class="shop-stall-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">Phụ kiện & Trang bị Chibi</button>
           <button data-stall="themesound" class="shop-stall-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">Theme & Sound</button>
           <button data-stall="gacha" class="shop-stall-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-fuchsia-300 border border-fuchsia-500/30">✨ Vòng Quay Gacha</button>
+        </div>
+        <div id="shop-controls-bar" class="flex flex-wrap items-center gap-2.5">
+          <div class="relative flex-1 min-w-[200px]">
+            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2 text-slate-400"></i>
+            <input id="shop-search-input" type="text" placeholder="Tìm vật phẩm theo tên..." class="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700 text-xs focus:outline-none focus:border-indigo-500" />
+          </div>
+          <select id="shop-rarity-filter" class="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+            <option value="all">Tất cả độ hiếm</option>
+            <option value="5">Chỉ Thần thoại</option>
+            <option value="4">Chỉ Huyền thoại</option>
+            <option value="3">Chỉ Sử thi</option>
+            <option value="2">Chỉ Hiếm</option>
+            <option value="1">Chỉ Phổ thông</option>
+          </select>
+          <button id="btn-shop-sort-dir" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-amber-300 transition">
+            Sắp xếp: Cao → Thấp
+          </button>
         </div>
         <div id="shop-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
       </div>
@@ -7786,6 +7814,103 @@
       showToast(`Đã gửi lời mời kết bạn tới ${target} (đang chờ đồng ý)!`, 'info');
     });
 
+    function sendFriendRequestTo(target) {
+      if (!target) return;
+      if (currentUser && target.toLowerCase() === currentUser.toLowerCase()) {
+        showToast('Bạn không thể tự kết bạn với chính mình!', 'warn'); return;
+      }
+      if (state.friends.some(f => f.name.toLowerCase() === target.toLowerCase())) {
+        showToast(`${target} đã có trong danh sách bạn bè!`, 'info'); return;
+      }
+      if ((state.sentFriendRequests || []).some(r => r.name.toLowerCase() === target.toLowerCase())) {
+        showToast(`Bạn đã gửi lời mời kết bạn cho ${target} rồi!`, 'info'); return;
+      }
+      if (!state.sentFriendRequests) state.sentFriendRequests = [];
+      state.sentFriendRequests.unshift({ id: 'req_' + Date.now(), name: target, status: 'pending' });
+      saveState();
+      renderFriendRequestsBox();
+      renderOnlineUsersPicker();
+      showToast(`Đã gửi lời mời kết bạn tới ${target}!`, 'success');
+    }
+
+    async function renderOnlineUsersPicker() {
+      const box = document.getElementById('online-users-picker-list');
+      if (!box) return;
+      let onlineList = [];
+      const base = getServerApiBase(), token = getJwtToken();
+      if (base && token) {
+        box.innerHTML = '<div class="text-slate-400 py-2 text-center">Đang tải danh sách người dùng online...</div>';
+        try {
+          const res = await fetch(base + '/api/online-users', { headers: { Authorization: 'Bearer ' + token } });
+          if (res.ok) {
+            const data = await res.json();
+            onlineList = (data.users || []).map(u => ({
+              username: u.username,
+              xp: u.xp || 0,
+              isGuest: u.role === 'guest' || /^guest\d{4}$/i.test(u.username)
+            }));
+          }
+        } catch {}
+      } else {
+        try {
+          const map = JSON.parse(localStorage.getItem('gt1_online_sessions_v1') || '{}');
+          const accs = getAccounts();
+          const now = Date.now();
+          const me = (currentUser || '').toLowerCase();
+          onlineList = Object.entries(map)
+            .filter(([k, ts]) => k !== me && (now - Number(ts || 0)) <= 30000)
+            .map(([k]) => accs[k])
+            .filter(acc => acc && !acc.isNpc && !isNpcAccount(acc.username) && !acc.banned)
+            .map(acc => ({
+              username: acc.username,
+              xp: 0,
+              isGuest: !!acc.isGuest || /^guest\d{4}$/i.test(acc.username)
+            }));
+        } catch {}
+      }
+
+      if (onlineList.length === 0) {
+        box.innerHTML = '<div class="text-slate-400 py-2 text-center">Hiện chưa có người dùng thật nào khác đang online.</div>';
+        return;
+      }
+
+      box.innerHTML = onlineList.map(u => {
+        const isFr = state.friends.some(f => f.name.toLowerCase() === u.username.toLowerCase());
+        const isSent = (state.sentFriendRequests || []).some(r => r.name.toLowerCase() === u.username.toLowerCase());
+        return `
+          <div class="p-2 rounded-lg bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span class="font-semibold text-slate-100">${escapeHtml(u.username)}</span>
+              ${u.isGuest ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px]">Khách</span>' : ''}
+              <span class="text-[10px] text-slate-400">${u.xp} XP</span>
+            </div>
+            ${isFr ? '<span class="text-[10px] text-emerald-400 font-bold">Bạn bè ✓</span>'
+              : (isSent ? '<span class="text-[10px] text-amber-300 font-semibold">Đã gửi</span>'
+              : `<button type="button" data-add-u="${escapeHtml(u.username)}" class="btn-pick-online-add px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold">+ Kết bạn</button>`)}
+          </div>
+        `;
+      }).join('');
+      box.querySelectorAll('.btn-pick-online-add').forEach(b => {
+        b.onclick = () => sendFriendRequestTo(b.dataset.addU);
+      });
+    }
+
+    const onlineDropdownEl = document.getElementById('online-users-dropdown');
+    document.getElementById('btn-toggle-online-users').addEventListener('click', () => {
+      if (!onlineDropdownEl) return;
+      onlineDropdownEl.classList.toggle('hidden');
+      if (!onlineDropdownEl.classList.contains('hidden')) renderOnlineUsersPicker();
+    });
+    document.getElementById('add-friend-input').addEventListener('focus', () => {
+      if (onlineDropdownEl && onlineDropdownEl.classList.contains('hidden')) {
+        onlineDropdownEl.classList.remove('hidden');
+        renderOnlineUsersPicker();
+      }
+    });
+    document.getElementById('btn-refresh-online-users').addEventListener('click', renderOnlineUsersPicker);
+    document.getElementById('btn-close-online-users').addEventListener('click', () => onlineDropdownEl?.classList.add('hidden'));
+
     function acceptFriendNow(name, xpVal = 260) {
       const accs = getAccounts();
       const isReal = Boolean(accs[name.toLowerCase()]);
@@ -8634,6 +8759,18 @@
     // 11. MODULE 1: SHOP (3 GIAN HÀNG)
     // =========================================================================
     let activeShopStall = 'functional';
+    window.__shopSortAsc = false;
+    const shopSearchEl = document.getElementById('shop-search-input');
+    if (shopSearchEl) shopSearchEl.addEventListener('input', renderShop);
+    const shopRarityEl = document.getElementById('shop-rarity-filter');
+    if (shopRarityEl) shopRarityEl.addEventListener('change', renderShop);
+    const shopSortBtn = document.getElementById('btn-shop-sort-dir');
+    if (shopSortBtn) shopSortBtn.addEventListener('click', () => {
+      window.__shopSortAsc = !window.__shopSortAsc;
+      shopSortBtn.textContent = window.__shopSortAsc ? 'Sắp xếp: Thấp → Cao' : 'Sắp xếp: Cao → Thấp';
+      renderShop();
+    });
+
     document.querySelectorAll('.shop-stall-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         activeShopStall = btn.dataset.stall;
@@ -9105,6 +9242,8 @@
           admBtn.remove();
         }
       }
+      const ctrlBar = document.getElementById('shop-controls-bar');
+      if (ctrlBar) ctrlBar.classList.toggle('hidden', activeShopStall === 'gacha');
       const grid = document.getElementById('shop-grid');
       if (activeShopStall === 'gacha') {
         grid.innerHTML = `
@@ -9177,10 +9316,18 @@
         return;
       }
       const getRarityRank = (it) => it.gachaOnly ? 5 : (it.price >= 240 ? 4 : (it.price >= 160 ? 3 : (it.price >= 90 ? 2 : 1)));
-      const items = SHOP_ITEMS.filter(i => i.stall === activeShopStall).sort((a, b) => {
-        const rd = getRarityRank(b) - getRarityRank(a);
+      const sq = (document.getElementById('shop-search-input')?.value || '').trim().toLowerCase();
+      const rf = document.getElementById('shop-rarity-filter')?.value || 'all';
+      const sortAsc = Boolean(window.__shopSortAsc);
+      const items = SHOP_ITEMS.filter(i => {
+        if (i.stall !== activeShopStall) return false;
+        if (rf !== 'all' && getRarityRank(i) !== Number(rf)) return false;
+        if (sq && !i.name.toLowerCase().includes(sq) && !(i.desc || '').toLowerCase().includes(sq)) return false;
+        return true;
+      }).sort((a, b) => {
+        const rd = sortAsc ? (getRarityRank(a) - getRarityRank(b)) : (getRarityRank(b) - getRarityRank(a));
         if (rd !== 0) return rd;
-        return (b.price || 0) - (a.price || 0);
+        return sortAsc ? ((a.price || 0) - (b.price || 0)) : ((b.price || 0) - (a.price || 0));
       });
       grid.innerHTML = items.map(item => {
         const owned = state.ownedItems.includes(item.id);
@@ -9238,7 +9385,7 @@
             `)}
           </div>
         `;
-      }).join('');
+      }).join('') || '<div class="col-span-full text-center text-xs text-slate-400 py-8">Không tìm thấy vật phẩm phù hợp với bộ lọc hiện tại.</div>';
 
       grid.querySelectorAll('.btn-goto-gacha').forEach(btn => {
         btn.addEventListener('click', () => {

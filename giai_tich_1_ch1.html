@@ -351,9 +351,12 @@
           </div>
 
           <div class="glass rounded-2xl p-5 space-y-3">
-            <h2 class="font-bold text-base flex items-center gap-2">
-              <i data-lucide="award" class="w-4 h-4 text-amber-400"></i> Huy hiệu Giải tích
-            </h2>
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-bold text-base flex items-center gap-2">
+                <i data-lucide="award" class="w-4 h-4 text-amber-400"></i> Huy hiệu Giải tích
+              </h2>
+              <button id="btn-toggle-badges" type="button" class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold transition">Mở rộng ▼</button>
+            </div>
             <div id="badges-grid" class="grid grid-cols-2 gap-2.5"></div>
           </div>
         </div>
@@ -380,7 +383,7 @@
         <div id="hub-playground" class="hub-panel grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div class="space-y-4">
             <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Chọn mô hình trực quan</div>
-            <div class="grid grid-cols-1 gap-2" id="playground-presets">
+            <div class="grid grid-cols-1 gap-1.5 max-h-56 overflow-y-auto pr-1" id="playground-presets" style="overscroll-behavior:contain;">
               <button data-model="epsilon" class="preset-btn text-left p-3 rounded-xl border border-indigo-500/50 bg-indigo-500/15 transition">
                 <div class="font-semibold text-sm">1. Dải $\varepsilon - \delta$ (Giới hạn hàm số)</div>
                 <div class="text-[11px] text-slate-400">Kéo $\varepsilon$ và $x \to x_0$ trên $f(x)=x^2$</div>
@@ -479,7 +482,7 @@
               Chỉ xem đã lưu
             </button>
           </div>
-          <div id="formulas-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          <div id="formulas-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[540px] overflow-y-auto pr-1" style="overscroll-behavior:contain;"></div>
         </div>
 
         <!-- Hub Subtab 4: Conditions & Personal Trap Notebook -->
@@ -488,7 +491,7 @@
             <h2 class="font-bold text-base text-amber-300 flex items-center gap-2">
               <i data-lucide="shield-alert" class="w-4 h-4"></i> Điều kiện áp dụng & Bẫy kinh điển (Ch1–Ch3)
             </h2>
-            <div id="classic-traps-list" class="space-y-2.5"></div>
+            <div id="classic-traps-list" class="space-y-2.5 max-h-[460px] overflow-y-auto pr-1" style="overscroll-behavior:contain;"></div>
           </div>
           <div class="space-y-5">
             <div class="space-y-3">
@@ -637,7 +640,7 @@
             </div>
           </div>
           <div id="exam-summary-stats" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
-          <div id="exam-leaderboard-box" class="space-y-2"></div>
+          <div id="exam-leaderboard-box" class="space-y-2 max-h-[400px] overflow-y-auto pr-1" style="overscroll-behavior:contain;"></div>
         </div>
       </div>
 
@@ -2669,11 +2672,28 @@
       };
     }
 
+    let badgesExpanded = false;
+    const toggleBadgesBtn = document.getElementById('btn-toggle-badges');
+    if (toggleBadgesBtn) {
+      toggleBadgesBtn.addEventListener('click', () => {
+        badgesExpanded = !badgesExpanded;
+        renderBadges();
+      });
+    }
     function renderBadges() {
       const badges = getMyBadgesList(state);
       const grid = document.getElementById('badges-grid');
       if (!grid) return;
-      grid.innerHTML = badges.map(b => `
+      const unlockedCount = badges.filter(b => b.unlocked).length;
+      const tBtn = document.getElementById('btn-toggle-badges');
+      if (tBtn) {
+        tBtn.textContent = badgesExpanded
+          ? `Thu gọn (${unlockedCount}/${badges.length}) ▲`
+          : `Mở rộng (${unlockedCount}/${badges.length}) ▼`;
+      }
+      const ordered = [...badges].sort((a, b) => Number(b.unlocked) - Number(a.unlocked));
+      const visible = badgesExpanded ? ordered : ordered.slice(0, 6);
+      grid.innerHTML = visible.map(b => `
         <button type="button" data-bid="${b.id}" title="${escapeHtml(b.cond)}" class="btn-badge-info p-2.5 rounded-xl border text-center space-y-1 transition hover:scale-[1.03] cursor-pointer ${b.unlocked ? 'bg-amber-500/10 border-amber-500/40 text-amber-200 hover:border-amber-400' : 'bg-slate-900/40 border-slate-800 text-slate-500 opacity-70 hover:opacity-100 hover:border-slate-600'}">
           <i data-lucide="${b.icon}" class="w-5 h-5 mx-auto ${b.unlocked ? 'text-amber-400' : 'text-slate-500'}"></i>
           <div class="text-[11px] font-semibold leading-tight">${b.name}</div>

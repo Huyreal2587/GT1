@@ -2435,24 +2435,31 @@
     }
 
     const BADGES_META = [
-      { id: 'b1', name: 'Khởi động Giải tích', icon: 'rocket' },
-      { id: 'b2', name: 'Bậc thầy Vô định', icon: 'sparkles' },
-      { id: 'b3', name: 'Thợ săn Gián đoạn', icon: 'crosshair' },
-      { id: 'b4', name: 'Chiến binh Lagrange', icon: 'compass' },
-      { id: 'b5', name: 'Tư duy Chứng minh', icon: 'brain' },
-      { id: 'b6', name: '5 ngày bất bại', icon: 'flame' },
-      { id: 'b7', name: 'Học giả Chuyên cần', icon: 'clock' },
-      { id: 'b8', name: 'Sưu tầm Công thức', icon: 'bookmark' },
-      { id: 'b9', name: 'Nhà Thông thái Q&A', icon: 'message-circle' },
-      { id: 'b10', name: 'Hạ Bóng Ma Gián Đoạn', icon: 'ghost' },
-      { id: 'b11', name: 'Hạ Ác Ma 1^∞', icon: 'skull' },
-      { id: 'b12', name: 'Chinh phục Chúa Tể', icon: 'crown' }
+      { id: 'b1', name: 'Khởi động Giải tích', icon: 'rocket', cond: 'Hoàn thành ít nhất 1 chặng trên Bản đồ Kỹ năng.' },
+      { id: 'b2', name: 'Bậc thầy Vô định', icon: 'sparkles', cond: 'Trả lời đúng câu hỏi về Dạng vô định (câu q5 hoặc q7).' },
+      { id: 'b3', name: 'Thợ săn Gián đoạn', icon: 'crosshair', cond: 'Trả lời đúng câu hỏi về Điểm gián đoạn (câu q6).' },
+      { id: 'b4', name: 'Chiến binh Lagrange', icon: 'compass', cond: 'Trả lời đúng câu hỏi về Định lý Lagrange (câu q10).' },
+      { id: 'b5', name: 'Tư duy Chứng minh', icon: 'brain', cond: 'Giải đúng ít nhất 1 bài Sắp xếp Bước giải (Parsons Problem).' },
+      { id: 'b6', name: '5 ngày bất bại', icon: 'flame', cond: 'Duy trì chuỗi học tập liên tiếp (Streak) từ 5 ngày trở lên.' },
+      { id: 'b7', name: 'Học giả Chuyên cần', icon: 'clock', cond: 'Tích lũy tổng cộng ít nhất 60 phút trong chế độ Focus Mode.' },
+      { id: 'b8', name: 'Sưu tầm Công thức', icon: 'bookmark', cond: 'Lưu ít nhất 4 công thức vào Sổ tay từ Bảng Công thức.' },
+      { id: 'b9', name: 'Nhà Thông thái Q&A', icon: 'message-circle', cond: 'Tham gia trả lời ít nhất 1 câu hỏi ở mục Hỏi đáp Ẩn danh.' },
+      { id: 'b10', name: 'Hạ Bóng Ma Gián Đoạn', icon: 'ghost', cond: 'Đánh bại Boss Bóng Ma Gián Đoạn trong chế độ Đấu Trùm.' },
+      { id: 'b11', name: 'Hạ Ác Ma 1^∞', icon: 'skull', cond: 'Đánh bại Boss Ác Ma Dạng Vô Định 1^∞.' },
+      { id: 'b12', name: 'Chinh phục Chúa Tể', icon: 'crown', cond: 'Đánh bại Boss Chúa Tể Giải Tích.' },
+      { id: 'b13', name: 'Chinh phục Chương 2', icon: 'award', cond: 'Hoàn thành ít nhất 1 chặng học thuộc Chương 2 (Tích phân 1 biến).' },
+      { id: 'b14', name: 'Chinh phục Chương 3', icon: 'layers', cond: 'Hoàn thành ít nhất 1 chặng học thuộc Chương 3 (Hàm nhiều biến).' },
+      { id: 'b15', name: 'Chiến thần Thách đấu', icon: 'swords', cond: 'Giành ít nhất 3 chiến thắng trong chế độ Thách đấu.' },
+      { id: 'b16', name: 'Phản xạ Siêu tốc', icon: 'zap', cond: 'Trả lời đúng từ 10 câu trở lên trong Ôn tập Ngắt quãng (60s).' },
+      { id: 'b17', name: 'Nhà Sưu tầm Shop', icon: 'shopping-bag', cond: 'Sở hữu từ 5 vật phẩm trở lên trong Cửa hàng.' },
+      { id: 'b18', name: 'Đại Cao Thủ Giải Tích', icon: 'gem', cond: 'Đạt tổng 1.500 XP trở lên trên toàn học phần.' }
     ];
 
     function getMyBadgesList(st = state) {
       const defB = st.defeatedBosses || [];
+      const comp = st.completedNodes || [];
       const unlockedMap = {
-        b1: (st.completedNodes || []).length >= 1,
+        b1: comp.length >= 1,
         b2: (st.correctMcqs || []).includes('q5') || (st.correctMcqs || []).includes('q7'),
         b3: (st.correctMcqs || []).includes('q6'),
         b4: (st.correctMcqs || []).includes('q10'),
@@ -2460,12 +2467,58 @@
         b6: (st.streak || 0) >= 5,
         b7: (st.focusMinutesTotal || 0) >= 60,
         b8: (st.savedFormulas || []).length >= 4,
-        b9: (st.qaPosts || []).some(p => (p.answers || []).some(a => a.author === 'Bạn' || a.author === (st.profile && st.profile.name))),
+        b9: (st.qaPosts || []).some(p => (p.answers || []).some(a => a.author === 'Bạn' || a.author === (st.profile && st.profile.name) || a.author === currentUser)),
         b10: defB.includes('boss_1'),
         b11: !!st.bossDefeated || defB.includes('boss_2'),
-        b12: defB.includes('boss_4')
+        b12: defB.includes('boss_4'),
+        b13: comp.some(n => String(n).startsWith('2.')),
+        b14: comp.some(n => String(n).startsWith('3.')),
+        b15: (st.duelWins || 0) >= 3,
+        b16: (st.rewardedSrIds || []).length >= 10,
+        b17: (st.ownedItems || []).length >= 5,
+        b18: (st.xp || 0) >= 1500
       };
-      return BADGES_META.map(b => ({ ...b, unlocked: !!unlockedMap[b.id] }));
+      const progMap = {
+        b1: `${comp.length}/1 chặng`,
+        b5: `${(st.parsonsSolved || []).length}/1 bài`,
+        b6: `${st.streak || 0}/5 ngày`,
+        b7: `${st.focusMinutesTotal || 0}/60 phút`,
+        b8: `${(st.savedFormulas || []).length}/4 công thức`,
+        b15: `${st.duelWins || 0}/3 trận thắng`,
+        b16: `${(st.rewardedSrIds || []).length}/10 câu`,
+        b17: `${(st.ownedItems || []).length}/5 vật phẩm`,
+        b18: `${st.xp || 0}/1500 XP`
+      };
+      return BADGES_META.map(b => ({ ...b, unlocked: !!unlockedMap[b.id], progress: progMap[b.id] || '' }));
+    }
+
+    function showBadgeDetailModal(badgeId, targetState = state) {
+      const list = getMyBadgesList(targetState);
+      const b = list.find(x => x.id === badgeId) || BADGES_META.find(x => x.id === badgeId);
+      if (!b) return;
+      openModal(`
+        <div class="space-y-4 text-center py-2">
+          <div class="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border ${b.unlocked ? 'bg-amber-500/20 border-amber-400/60 text-amber-300' : 'bg-slate-800/80 border-slate-700 text-slate-400'}">
+            <i data-lucide="${b.icon}" class="w-7 h-7"></i>
+          </div>
+          <div class="space-y-1">
+            <h3 class="text-base font-extrabold ${b.unlocked ? 'text-amber-300' : 'text-slate-200'}">${b.name}</h3>
+            <div>
+              ${b.unlocked
+                ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">✅ Đã mở khóa</span>'
+                : '<span class="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-[11px] font-bold">🔒 Chưa đạt được</span>'}
+            </div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-900/80 border border-slate-700/60 text-left space-y-1.5 text-xs">
+            <div class="font-bold text-indigo-300">Điều kiện đạt được:</div>
+            <div class="text-slate-200">${b.cond}</div>
+            ${b.progress ? `<div class="text-[11px] text-amber-300 pt-1">Tiến độ hiện tại: <strong>${b.progress}</strong></div>` : ''}
+          </div>
+          <button id="btn-close-badge-info" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">Đóng</button>
+        </div>
+      `);
+      document.getElementById('btn-close-badge-info').onclick = closeModal;
+      if (window.lucide) lucide.createIcons();
     }
 
     const KNOWN_NPC_NAMES = ['Minh Anh', 'Tuấn Kiệt', 'Hà Linh', 'Đức Mạnh', 'Ngọc Huyền', 'Gia Bảo', 'Khánh Vy', 'Quốc Trung', 'Thanh Tùng', 'Phương Thảo', 'Văn Dũng', 'Hoàng Nam', 'minhanh', 'tuankiet', 'halinh'];
@@ -2618,12 +2671,18 @@
 
     function renderBadges() {
       const badges = getMyBadgesList(state);
-      document.getElementById('badges-grid').innerHTML = badges.map(b => `
-        <div class="p-2.5 rounded-xl border text-center space-y-1 ${b.unlocked ? 'bg-amber-500/10 border-amber-500/40 text-amber-200' : 'bg-slate-900/40 border-slate-800 text-slate-500 opacity-60'}">
+      const grid = document.getElementById('badges-grid');
+      if (!grid) return;
+      grid.innerHTML = badges.map(b => `
+        <button type="button" data-bid="${b.id}" title="${escapeHtml(b.cond)}" class="btn-badge-info p-2.5 rounded-xl border text-center space-y-1 transition hover:scale-[1.03] cursor-pointer ${b.unlocked ? 'bg-amber-500/10 border-amber-500/40 text-amber-200 hover:border-amber-400' : 'bg-slate-900/40 border-slate-800 text-slate-500 opacity-70 hover:opacity-100 hover:border-slate-600'}">
           <i data-lucide="${b.icon}" class="w-5 h-5 mx-auto ${b.unlocked ? 'text-amber-400' : 'text-slate-500'}"></i>
           <div class="text-[11px] font-semibold leading-tight">${b.name}</div>
-        </div>
+        </button>
       `).join('');
+      grid.querySelectorAll('.btn-badge-info').forEach(btn => {
+        btn.onclick = () => showBadgeDetailModal(btn.dataset.bid, state);
+      });
+      if (window.lucide) lucide.createIcons();
     }
 
     // =========================================================================

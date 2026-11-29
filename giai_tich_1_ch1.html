@@ -246,10 +246,10 @@
           <span id="hud-streak">5</span>
           <span class="hidden sm:inline text-[10px] opacity-80" id="hud-freeze-badge">(❄️1)</span>
         </div>
-        <div class="flex items-center gap-1.5 bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-300" title="Cấp độ & Kinh nghiệm">
+        <button id="hud-level-pill" type="button" class="flex items-center gap-1.5 bg-indigo-500/15 border border-indigo-500/30 hover:border-indigo-400 px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-300 cursor-pointer transition" title="Bấm để xem tiến độ Level hiện tại">
           <span>Lv.<span id="hud-level">1</span></span>
           <span class="hidden 2xl:inline text-[11px] text-slate-400">(<span id="hud-xp">0</span> XP)</span>
-        </div>
+        </button>
         <div class="flex items-center gap-1.5 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-lg text-xs font-bold text-emerald-300" title="Coins dùng để mở gợi ý Socratic & mua vật phẩm">
           <i data-lucide="coins" class="w-3.5 h-3.5"></i>
           <span id="hud-coins">120</span>
@@ -341,14 +341,19 @@
             </div>
             <button id="btn-sidebar-customize" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0">Tùy chỉnh</button>
           </div>
-          <div class="glass rounded-2xl p-5 space-y-4">
-            <div class="flex items-center justify-between">
+          <div class="glass rounded-2xl p-5 space-y-3.5">
+            <div id="daily-checkin-box" class="p-3 rounded-xl bg-gradient-to-r from-indigo-950/70 to-emerald-950/50 border border-indigo-500/30 space-y-2"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
               <h2 class="font-bold text-base flex items-center gap-2">
-                <i data-lucide="target" class="w-4 h-4 text-emerald-400"></i> Nhiệm vụ Ngày & Tuần
+                <i data-lucide="target" class="w-4 h-4 text-emerald-400"></i> Nhiệm vụ
               </h2>
-              <span class="text-[11px] text-slate-400">Tự động cập nhật</span>
+              <div class="flex flex-wrap gap-1" id="quest-tabs-bar">
+                <button type="button" data-qtab="daily" class="q-tab-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white">Ngày (5)</button>
+                <button type="button" data-qtab="weekly" class="q-tab-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300">Tuần (7)</button>
+                <button type="button" data-qtab="newbie" class="q-tab-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300">Tân thủ</button>
+              </div>
             </div>
-            <div id="quests-list" class="space-y-3"></div>
+            <div id="quests-list" class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1" style="overscroll-behavior:contain;"></div>
           </div>
 
           <div class="glass rounded-2xl p-5 space-y-3">
@@ -2282,8 +2287,82 @@
       ov.onclick = (e) => { if (e.target === ov) closeLvl(); };
     }
 
+    function openLevelProgressModal() {
+      const info = getLevelInfo(state.xp);
+      const remain = Math.max(0, info.xpNeededForNext - info.xpInLevel);
+      const nextRows = [info.level + 1, info.level + 2, info.level + 3].map(lv => {
+        const req = Math.round(150 * Math.pow(1.38, lv - 2));
+        return `<div class="flex justify-between text-xs py-1 border-b border-slate-800/80 last:border-0"><span class="text-slate-300">Lv.${lv - 1} ➜ <strong>Lv.${lv}</strong></span><span class="text-amber-300 font-semibold">${req.toLocaleString('vi-VN')} XP</span></div>`;
+      }).join('');
+      openModal(`
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-700/60 pb-3">
+            <h3 class="font-bold text-base text-indigo-300 flex items-center gap-2">⭐ Tiến độ Cấp độ Hiện tại</h3>
+            <button id="btn-close-lvlinfo" class="p-1 rounded-lg hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-4 rounded-2xl bg-gradient-to-br from-indigo-950/70 to-slate-900 border border-indigo-500/40 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl font-black text-amber-300">Lv.${info.level}</span>
+              <span class="text-xs text-slate-300">Tổng XP: <strong class="text-indigo-300">${state.xp.toLocaleString('vi-VN')}</strong></span>
+            </div>
+            <div class="h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+              <div class="h-full bg-gradient-to-r from-indigo-500 via-violet-500 to-amber-400 transition-all" style="width:${info.pct}%"></div>
+            </div>
+            <div class="flex justify-between text-xs text-slate-300">
+              <span>${info.xpInLevel.toLocaleString('vi-VN')} / ${info.xpNeededForNext.toLocaleString('vi-VN')} XP (${info.pct}%)</span>
+              <span class="text-emerald-300 font-semibold">Còn ${remain.toLocaleString('vi-VN')} XP lên Lv.${info.level + 1}</span>
+            </div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+            <div class="text-xs font-bold text-slate-300 mb-1">Mốc XP các cấp tiếp theo (càng cao càng khó):</div>
+            ${nextRows}
+          </div>
+        </div>
+      `);
+      document.getElementById('btn-close-lvlinfo').onclick = closeModal;
+      if (window.lucide) lucide.createIcons();
+    }
+    const hudLvPillBtn = document.getElementById('hud-level-pill');
+    if (hudLvPillBtn) hudLvPillBtn.addEventListener('click', openLevelProgressModal);
+
+    function getLocalDateKey(d = new Date()) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+    function getIsoWeekKey(d = new Date()) {
+      const tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      const dayNum = tmp.getUTCDay() || 7;
+      tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
+      return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+    }
+    function recordStudyActivity() {
+      const today = getLocalDateKey();
+      if (state.lastStudyDate === today) return;
+      const yd = new Date(); yd.setDate(yd.getDate() - 1);
+      const yesterday = getLocalDateKey(yd);
+      if (!state.lastStudyDate) {
+        state.streak = Math.max(1, state.streak || 0);
+      } else if (state.lastStudyDate === yesterday) {
+        state.streak = (state.streak || 0) + 1;
+      } else if ((state.streakFreeze || 0) > 0) {
+        state.streakFreeze = Math.max(0, state.streakFreeze - 1);
+        state.streak = (state.streak || 0) + 1;
+        showToast('Đã dùng 1 Thẻ Streak Freeze để bảo vệ chuỗi học tập!', 'info');
+      } else {
+        state.streak = 1;
+      }
+      state.lastStudyDate = today;
+    }
+
     function addRewards(xp, coins, reason) {
       const prevLv = getLevelInfo(state.xp).level;
+      if (reason && !/điểm danh|admin test|nhận thưởng|nhiệm vụ/i.test(reason)) {
+        recordStudyActivity();
+      }
       state.xp += xp;
       state.coins += coins;
       const newLv = getLevelInfo(state.xp).level;
@@ -2507,30 +2586,213 @@
 
     }
 
+    const DAILY_QUEST_POOL = [
+      { id: 'd_mcq3', title: 'Trả lời đúng 3 câu trắc nghiệm', metric: 'mcqs', target: 3, xp: 35, coins: 20 },
+      { id: 'd_mcq5', title: 'Trả lời đúng 5 câu trắc nghiệm', metric: 'mcqs', target: 5, xp: 55, coins: 30 },
+      { id: 'd_mcq8', title: 'Trả lời đúng 8 câu trắc nghiệm', metric: 'mcqs', target: 8, xp: 80, coins: 45 },
+      { id: 'd_par1', title: 'Giải đúng 1 bài Sắp xếp Bước giải', metric: 'parsons', target: 1, xp: 45, coins: 25 },
+      { id: 'd_par2', title: 'Giải đúng 2 bài Sắp xếp Bước giải', metric: 'parsons', target: 2, xp: 80, coins: 45 },
+      { id: 'd_foc15', title: 'Tập trung 15 phút Focus Mode', metric: 'focus', target: 15, xp: 40, coins: 25 },
+      { id: 'd_foc25', title: 'Tập trung 25 phút Focus Mode', metric: 'focus', target: 25, xp: 60, coins: 35 },
+      { id: 'd_foc40', title: 'Tập trung 40 phút Focus Mode', metric: 'focus', target: 40, xp: 90, coins: 50 },
+      { id: 'd_sr5', title: 'Đúng 5 câu Ôn tập Ngắt quãng', metric: 'sr', target: 5, xp: 40, coins: 25 },
+      { id: 'd_sr10', title: 'Đúng 10 câu Ôn tập Ngắt quãng', metric: 'sr', target: 10, xp: 70, coins: 40 },
+      { id: 'd_exam1', title: 'Hoàn thành 1 bài Kiểm tra 15p', metric: 'exams', target: 1, xp: 65, coins: 35 },
+      { id: 'd_node1', title: 'Hoàn thành 1 chặng trên Bản đồ', metric: 'nodes', target: 1, xp: 55, coins: 30 },
+      { id: 'd_form2', title: 'Lưu thêm 2 công thức vào Sổ tay', metric: 'formulas', target: 2, xp: 30, coins: 20 },
+      { id: 'd_duel1', title: 'Thắng 1 trận Thách đấu', metric: 'duels', target: 1, xp: 75, coins: 40 },
+      { id: 'd_boss1', title: 'Đánh bại 1 Boss bất kỳ', metric: 'bosses', target: 1, xp: 95, coins: 55 }
+    ];
+
+    const WEEKLY_QUEST_POOL = [
+      { id: 'w_mcq20', title: 'Trả lời đúng 20 câu trắc nghiệm trong tuần', metric: 'mcqs', target: 20, xp: 160, coins: 90 },
+      { id: 'w_mcq35', title: 'Trả lời đúng 35 câu trắc nghiệm trong tuần', metric: 'mcqs', target: 35, xp: 240, coins: 140 },
+      { id: 'w_par4', title: 'Giải đúng 4 bài Sắp xếp Bước giải', metric: 'parsons', target: 4, xp: 180, coins: 100 },
+      { id: 'w_par6', title: 'Giải đúng 6 bài Sắp xếp Bước giải', metric: 'parsons', target: 6, xp: 250, coins: 140 },
+      { id: 'w_foc90', title: 'Tích lũy 90 phút Focus Mode trong tuần', metric: 'focus', target: 90, xp: 200, coins: 120 },
+      { id: 'w_foc150', title: 'Tích lũy 150 phút Focus Mode trong tuần', metric: 'focus', target: 150, xp: 300, coins: 180 },
+      { id: 'w_sr20', title: 'Đúng 20 câu Ôn tập Ngắt quãng', metric: 'sr', target: 20, xp: 150, coins: 85 },
+      { id: 'w_exam3', title: 'Hoàn thành 3 bài Kiểm tra 15p', metric: 'exams', target: 3, xp: 220, coins: 120 },
+      { id: 'w_exam5', title: 'Hoàn thành 5 bài Kiểm tra 15p', metric: 'exams', target: 5, xp: 320, coins: 180 },
+      { id: 'w_node3', title: 'Hoàn thành 3 chặng trên Bản đồ', metric: 'nodes', target: 3, xp: 190, coins: 110 },
+      { id: 'w_node5', title: 'Hoàn thành 5 chặng trên Bản đồ', metric: 'nodes', target: 5, xp: 280, coins: 160 },
+      { id: 'w_duel3', title: 'Thắng 3 trận Thách đấu trong tuần', metric: 'duels', target: 3, xp: 240, coins: 130 },
+      { id: 'w_boss2', title: 'Đánh bại 2 Boss trong tuần', metric: 'bosses', target: 2, xp: 260, coins: 150 },
+      { id: 'w_form5', title: 'Lưu 5 công thức vào Sổ tay trong tuần', metric: 'formulas', target: 5, xp: 120, coins: 70 }
+    ];
+
+    const NEWBIE_QUESTS = [
+      { id: 'nb_node1', title: 'Hoàn thành chặng học đầu tiên', metric: 'nodes', target: 1, xp: 50, coins: 30 },
+      { id: 'nb_mcq3', title: 'Trả lời đúng 3 câu trắc nghiệm đầu tiên', metric: 'mcqs', target: 3, xp: 40, coins: 25 },
+      { id: 'nb_par1', title: 'Vượt qua 1 bài Sắp xếp Bước giải', metric: 'parsons', target: 1, xp: 50, coins: 30 },
+      { id: 'nb_foc10', title: 'Tích lũy 10 phút đầu tiên trong Focus Mode', metric: 'focus', target: 10, xp: 45, coins: 25 },
+      { id: 'nb_form2', title: 'Lưu 2 công thức vào Sổ tay cá nhân', metric: 'formulas', target: 2, xp: 35, coins: 20 },
+      { id: 'nb_chk1', title: 'Thực hiện Điểm danh hằng ngày lần đầu', metric: 'checkins', target: 1, xp: 30, coins: 20 }
+    ];
+
+    function getLiveMetricsSnapshot() {
+      return {
+        mcqs: (state.correctMcqs || []).length,
+        parsons: (state.parsonsSolved || []).length,
+        focus: state.focusMinutesTotal || 0,
+        sr: (state.rewardedSrIds || []).length,
+        duels: state.duelWins || 0,
+        exams: Object.keys(state.examBest || {}).length,
+        formulas: (state.savedFormulas || []).length,
+        nodes: (state.completedNodes || []).length,
+        bosses: (state.defeatedBosses || []).length,
+        checkins: (state.checkIn && state.checkIn.totalDays) || 0
+      };
+    }
+
+    function pickRandomQuests(pool, count) {
+      return [...pool].sort(() => Math.random() - 0.5).slice(0, count).map(q => q.id);
+    }
+
+    function ensureQuestSystemReset() {
+      const today = getLocalDateKey();
+      const week = getIsoWeekKey();
+      const snap = getLiveMetricsSnapshot();
+      if (!state.questSystem || typeof state.questSystem !== 'object') {
+        state.questSystem = {
+          dailyKey: today, dailyIds: pickRandomQuests(DAILY_QUEST_POOL, 5), dailyStart: snap, dailyClaimed: [],
+          weeklyKey: week, weeklyIds: pickRandomQuests(WEEKLY_QUEST_POOL, 7), weeklyStart: snap, weeklyClaimed: [],
+          newbieClaimed: []
+        };
+        saveState();
+        return;
+      }
+      let dirty = false;
+      if (state.questSystem.dailyKey !== today || !Array.isArray(state.questSystem.dailyIds) || state.questSystem.dailyIds.length !== 5) {
+        state.questSystem.dailyKey = today;
+        state.questSystem.dailyIds = pickRandomQuests(DAILY_QUEST_POOL, 5);
+        state.questSystem.dailyStart = snap;
+        state.questSystem.dailyClaimed = [];
+        dirty = true;
+      }
+      if (state.questSystem.weeklyKey !== week || !Array.isArray(state.questSystem.weeklyIds) || state.questSystem.weeklyIds.length !== 7) {
+        state.questSystem.weeklyKey = week;
+        state.questSystem.weeklyIds = pickRandomQuests(WEEKLY_QUEST_POOL, 7);
+        state.questSystem.weeklyStart = snap;
+        state.questSystem.weeklyClaimed = [];
+        dirty = true;
+      }
+      if (!Array.isArray(state.questSystem.newbieClaimed)) { state.questSystem.newbieClaimed = []; dirty = true; }
+      if (dirty) saveState();
+    }
+
+    let activeQuestTab = 'daily';
+    document.querySelectorAll('.q-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeQuestTab = btn.dataset.qtab || 'daily';
+        document.querySelectorAll('.q-tab-btn').forEach(b => {
+          const act = b.dataset.qtab === activeQuestTab;
+          b.className = act ? 'q-tab-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white' : 'q-tab-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300';
+        });
+        renderQuests();
+      });
+    });
+
+    function renderDailyCheckIn() {
+      const box = document.getElementById('daily-checkin-box');
+      if (!box) return;
+      if (!state.checkIn) state.checkIn = { totalDays: 0, lastDate: '' };
+      const today = getLocalDateKey();
+      const checkedToday = state.checkIn.lastDate === today;
+      const total = state.checkIn.totalDays || 0;
+      const nextDayNum = checkedToday ? total : total + 1;
+      const isNextMilestone7 = nextDayNum > 0 && nextDayNum % 7 === 0;
+      const cyclePos = checkedToday ? ((total - 1) % 7) + 1 : (total % 7);
+
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-indigo-200 flex items-center gap-1.5">📅 Điểm danh hằng ngày <span class="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 text-[10px]">Tổng: ${total} ngày</span></div>
+            <div class="text-[10px] text-slate-400">Học bài mới tính Streak 🔥 • Cách 7 ngày nhận mốc 🎁 +100 Xu +100 XP</div>
+          </div>
+          <button id="btn-daily-checkin" ${checkedToday ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg text-[11px] font-bold transition shrink-0 ${
+            checkedToday ? 'bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 cursor-default'
+            : (isNextMilestone7 ? 'bg-gradient-to-r from-amber-500 to-rose-500 hover:opacity-95 text-white shadow' : 'bg-indigo-600 hover:bg-indigo-500 text-white')
+          }">
+            ${checkedToday ? '✓ Đã điểm danh hôm nay' : (isNextMilestone7 ? '🎁 Điểm danh Mốc 7 (+100 Xu/XP)' : 'Điểm danh (+10 Xu/XP)')}
+          </button>
+        </div>
+        <div class="grid grid-cols-7 gap-1 pt-0.5">
+          ${[1,2,3,4,5,6,7].map(d => {
+            const done = d <= cyclePos;
+            const is7 = d === 7;
+            return `<div class="py-1 rounded text-center text-[10px] font-bold border ${done ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-300' : (is7 ? 'bg-amber-500/15 border-amber-400/50 text-amber-300' : 'bg-slate-900/60 border-slate-800 text-slate-400')}">${is7 ? '🎁7' : 'N'+d}</div>`;
+          }).join('')}
+        </div>
+      `;
+      const btn = document.getElementById('btn-daily-checkin');
+      if (btn && !checkedToday) {
+        btn.onclick = () => {
+          state.checkIn.totalDays = (state.checkIn.totalDays || 0) + 1;
+          state.checkIn.lastDate = today;
+          const is7 = state.checkIn.totalDays % 7 === 0;
+          addRewards(is7 ? 100 : 10, is7 ? 100 : 10, is7 ? `Điểm danh mốc ${state.checkIn.totalDays} ngày` : 'Điểm danh hằng ngày');
+          renderDailyCheckIn();
+          renderQuests();
+        };
+      }
+    }
+
     function renderQuests() {
-      const quests = [
-        { id: 'q_mcq', title: 'Trả lời đúng 3 câu trắc nghiệm', cur: state.correctMcqs.length, target: 3, rewardXp: 40, rewardCoins: 25 },
-        { id: 'q_parsons', title: 'Vượt qua 1 bài Parsons Problem', cur: state.parsonsSolved.length, target: 1, rewardXp: 50, rewardCoins: 30 },
-        { id: 'q_focus', title: 'Tích lũy 25 phút Focus Mode', cur: state.focusMinutesTotal, target: 25, rewardXp: 60, rewardCoins: 35 }
-      ];
+      renderDailyCheckIn();
+      ensureQuestSystemReset();
+      const qs = state.questSystem;
+      const snap = getLiveMetricsSnapshot();
+
+      const dailyList = qs.dailyIds
+        .map(id => DAILY_QUEST_POOL.find(q => q.id === id))
+        .filter(q => q && !(qs.dailyClaimed || []).includes(q.id))
+        .map(q => ({ ...q, cur: Math.max(0, (snap[q.metric] || 0) - ((qs.dailyStart && qs.dailyStart[q.metric]) || 0)) }));
+
+      const weeklyList = qs.weeklyIds
+        .map(id => WEEKLY_QUEST_POOL.find(q => q.id === id))
+        .filter(q => q && !(qs.weeklyClaimed || []).includes(q.id))
+        .map(q => ({ ...q, cur: Math.max(0, (snap[q.metric] || 0) - ((qs.weeklyStart && qs.weeklyStart[q.metric]) || 0)) }));
+
+      const newbieList = NEWBIE_QUESTS.map(q => ({
+        ...q,
+        cur: snap[q.metric] || 0,
+        claimed: (qs.newbieClaimed || []).includes(q.id)
+      }));
+
+      // Update tab counts
+      const dBtn = document.querySelector('.q-tab-btn[data-qtab="daily"]');
+      const wBtn = document.querySelector('.q-tab-btn[data-qtab="weekly"]');
+      const nBtn = document.querySelector('.q-tab-btn[data-qtab="newbie"]');
+      if (dBtn) dBtn.textContent = `Ngày (${5 - (qs.dailyClaimed || []).length}/5)`;
+      if (wBtn) wBtn.textContent = `Tuần (${7 - (qs.weeklyClaimed || []).length}/7)`;
+      if (nBtn) nBtn.textContent = `Tân thủ (${(qs.newbieClaimed || []).length}/${NEWBIE_QUESTS.length})`;
+
       const list = document.getElementById('quests-list');
-      list.innerHTML = quests.map(q => {
+      const activeItems = activeQuestTab === 'daily' ? dailyList : (activeQuestTab === 'weekly' ? weeklyList : newbieList);
+
+      if (activeItems.length === 0) {
+        list.innerHTML = `<div class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center text-xs text-emerald-300 font-semibold">🎉 Bạn đã hoàn thành toàn bộ nhiệm vụ ${activeQuestTab === 'daily' ? 'hôm nay' : 'tuần này'}! Nhiệm vụ mới sẽ tự động làm mới vào ${activeQuestTab === 'daily' ? 'ngày mai' : 'tuần sau'}.</div>`;
+        return;
+      }
+
+      list.innerHTML = activeItems.map(q => {
         const done = q.cur >= q.target;
-        const claimed = state.claimedQuests.includes(q.id);
         const pct = Math.min(100, Math.round((q.cur / q.target) * 100));
+        const isClaimedNewbie = activeQuestTab === 'newbie' && q.claimed;
         return `
-          <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-700/50 space-y-2">
+          <div class="p-3 rounded-xl border space-y-2 ${isClaimedNewbie ? 'bg-emerald-500/10 border-emerald-500/35' : 'bg-slate-900/60 border-slate-700/50'}">
             <div class="flex items-center justify-between gap-2 text-xs">
-              <span class="font-semibold">${q.title}</span>
-              <span class="text-slate-400">${Math.min(q.cur, q.target)}/${q.target}</span>
+              <span class="font-semibold flex items-center gap-1.5">${isClaimedNewbie ? '<span class="text-emerald-400 font-bold">✓</span>' : ''}${q.title}</span>
+              <span class="text-slate-400 shrink-0">${Math.min(q.cur, q.target)}/${q.target}</span>
             </div>
             <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
               <div class="h-full bg-emerald-400 transition-all" style="width:${pct}%"></div>
             </div>
             <div class="flex items-center justify-between text-[11px]">
-              <span class="text-amber-300">+${q.rewardXp} XP, +${q.rewardCoins} Coins</span>
-              ${claimed ? '<span class="text-emerald-400 font-semibold">Đã nhận</span>'
-                : done ? `<button data-qid="${q.id}" data-xp="${q.rewardXp}" data-coins="${q.rewardCoins}" class="btn-claim-quest px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-500">Nhận thưởng</button>`
+              <span class="text-amber-300">+${q.xp} XP, +${q.coins} Coins</span>
+              ${isClaimedNewbie ? '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">✓ Đã làm</span>'
+                : done ? `<button data-qscope="${activeQuestTab}" data-qid="${q.id}" data-xp="${q.xp}" data-coins="${q.coins}" class="btn-claim-quest px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-500">Nhận thưởng</button>`
                 : '<span class="text-slate-500">Đang làm</span>'}
             </div>
           </div>
@@ -2540,15 +2802,16 @@
       list.querySelectorAll('.btn-claim-quest').forEach(btn => {
         btn.addEventListener('click', () => {
           const qid = btn.dataset.qid;
-          if (!state.claimedQuests.includes(qid)) {
-            state.claimedQuests.push(qid);
-            addRewards(Number(btn.dataset.xp), Number(btn.dataset.coins), 'Hoàn thành nhiệm vụ');
-            renderQuests();
-          }
+          const scope = btn.dataset.qscope;
+          if (scope === 'daily' && !qs.dailyClaimed.includes(qid)) qs.dailyClaimed.push(qid);
+          else if (scope === 'weekly' && !qs.weeklyClaimed.includes(qid)) qs.weeklyClaimed.push(qid);
+          else if (scope === 'newbie' && !qs.newbieClaimed.includes(qid)) qs.newbieClaimed.push(qid);
+          else return;
+          addRewards(Number(btn.dataset.xp), Number(btn.dataset.coins), 'Hoàn thành nhiệm vụ');
+          renderQuests();
         });
       });
     }
-
     const BADGES_META = [
       { id: 'b1', name: 'Khởi động Giải tích', icon: 'rocket', cond: 'Hoàn thành ít nhất 1 chặng trên Bản đồ Kỹ năng.' },
       { id: 'b2', name: 'Bậc thầy Vô định', icon: 'sparkles', cond: 'Trả lời đúng câu hỏi về Dạng vô định (câu q5 hoặc q7).' },

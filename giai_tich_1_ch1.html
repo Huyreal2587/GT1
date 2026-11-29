@@ -266,6 +266,7 @@
         </button>
         <button id="btn-open-feedback" class="flex items-center gap-1 px-2.5 py-1 rounded-xl glass hover:border-amber-400 text-amber-300 text-xs font-semibold transition" title="Đánh giá & Phản hồi">⭐ Đánh giá</button>
         <button id="btn-admin-manager" class="hidden items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 hover:bg-amber-500/35 text-xs font-bold transition" title="Quản lý tất cả tài khoản Server">🛡️ Quản lý Server</button>
+        <button id="btn-admin-plus-xp" type="button" class="hidden items-center gap-1 px-2 py-1 rounded-xl bg-indigo-500/25 border border-indigo-400/50 text-indigo-200 hover:bg-indigo-500/40 text-xs font-bold transition" title="Admin Test: Cộng tức thời +100 XP">+100 XP</button>
         <button id="btn-open-profile" class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl glass hover:border-indigo-400 transition" title="Hồ sơ & Nhân vật Chibi">
           <div id="hud-avatar-wrap" class="w-6 h-6 rounded-full overflow-hidden bg-indigo-600 flex items-center justify-center text-[11px] font-bold text-white shrink-0"></div>
           <span id="hud-username" class="hidden xl:inline text-xs font-semibold max-w-[80px] truncate">Sinh viên</span>
@@ -2324,6 +2325,11 @@
       if (admMgrBtn) {
         if (isAdminUser(currentUser)) { admMgrBtn.classList.remove('hidden'); admMgrBtn.classList.add('flex'); }
         else { admMgrBtn.classList.add('hidden'); admMgrBtn.classList.remove('flex'); }
+      }
+      const admXpBtn = document.getElementById('btn-admin-plus-xp');
+      if (admXpBtn) {
+        if (isAdminUser(currentUser)) { admXpBtn.classList.remove('hidden'); admXpBtn.classList.add('flex'); }
+        else { admXpBtn.classList.add('hidden'); admXpBtn.classList.remove('flex'); }
       }
       const gtEl = document.getElementById('shop-gacha-tickets'); if (gtEl) gtEl.textContent = state.gachaTickets || 0;
       document.getElementById('trap-count-badge').textContent = state.trapNotebook.length;
@@ -5518,6 +5524,8 @@
 
     const btnAdmMgr = document.getElementById('btn-admin-manager');
     if (btnAdmMgr) btnAdmMgr.addEventListener('click', () => { if (getServerApiBase()) syncAdminFromServer(() => openAdminManagerModal(null), true); else openAdminManagerModal(null); });
+    const btnAdmPlusXp = document.getElementById('btn-admin-plus-xp');
+    if (btnAdmPlusXp) btnAdmPlusXp.addEventListener('click', () => { if (isAdminUser(currentUser)) addRewards(100, 0, 'Admin Test'); });
     document.getElementById('btn-open-profile').addEventListener('click', openProfileModal);
     document.getElementById('btn-sidebar-customize').addEventListener('click', openProfileModal);
 

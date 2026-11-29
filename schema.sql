@@ -1,0 +1,61 @@
+-- PostgreSQL Schema cho CalcQuest MI1111 (tối ưu cho 10,000+ tài khoản & 1,000+ CCU)
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGSERIAL PRIMARY KEY,
+  username VARCHAR(32) UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  role VARCHAR(16) NOT NULL DEFAULT 'student',
+  display_name VARCHAR(48) NOT NULL,
+  bio VARCHAR(200) DEFAULT '',
+  xp INTEGER NOT NULL DEFAULT 0,
+  coins INTEGER NOT NULL DEFAULT 150,
+  exam_score_ch1 INTEGER NOT NULL DEFAULT 0,
+  duel_wins INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_xp_desc ON users (xp DESC);
+CREATE INDEX IF NOT EXISTS idx_users_exam_desc ON users (exam_score_ch1 DESC);
+
+CREATE TABLE IF NOT EXISTS user_states (
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  state_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS friendships (
+  id BIGSERIAL PRIMARY KEY,
+  user_a BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status VARCHAR(16) NOT NULL DEFAULT 'pending', -- pending | accepted
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_a, user_b)
+);
+
+CREATE TABLE IF NOT EXISTS squads (
+  id BIGSERIAL PRIMARY KEY,
+  code VARCHAR(16) UNIQUE NOT NULL,
+  name VARCHAR(80) NOT NULL,
+  leader_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  weekly_minutes INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS squad_members (
+  squad_id BIGINT NOT NULL REFERENCES squads(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status VARCHAR(16) NOT NULL DEFAULT 'active', -- active | pending
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (squad_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS qa_posts (
+  id BIGSERIAL PRIMARY KEY,
+  author_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  is_anon BOOLEAN NOT NULL DEFAULT TRUE,
+  anon_label VARCHAR(24),
+  question TEXT NOT NULL,
+  answers_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

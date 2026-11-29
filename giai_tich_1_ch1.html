@@ -6255,7 +6255,7 @@
         <div class="text-sm sm:text-base font-semibold leading-relaxed">${q.question}</div>
 
         <div class="space-y-2">
-          ${q.options.map((opt, idx) => `
+          ${opts.map((opt, idx) => `
             <button data-eopt="${idx}" class="btn-exam-opt w-full text-left p-3 rounded-xl border transition text-xs sm:text-sm flex items-center gap-3 ${chosen === idx ? 'bg-indigo-600/25 border-indigo-400' : 'bg-slate-900/60 border-slate-700/60 hover:border-indigo-500'}">
               <span class="w-6 h-6 rounded-lg bg-slate-800 flex items-center justify-center font-bold text-xs shrink-0">${String.fromCharCode(65 + idx)}</span>
               <span>${opt.text}</span>
@@ -6564,7 +6564,7 @@
           </div>
         `;
         document.getElementById('btn-restart-quiz').onclick = () => {
-          currentMcqIdx = 0; quizSessionAnswers = {}; quizCompletedSummary = false; renderMCQ();
+          list.forEach(item => { delete item._shuffledOptions; }); currentMcqIdx = 0; quizSessionAnswers = {}; quizCompletedSummary = false; renderMCQ();
         };
         document.getElementById('btn-next-quiz-pack').onclick = () => {
           const idx = QUIZZES_BANK.findIndex(x => x.id === currentQuizId);
@@ -6579,6 +6579,15 @@
 
       if (currentMcqIdx >= list.length) currentMcqIdx = 0;
       const q = list[currentMcqIdx];
+      if (!Array.isArray(q._shuffledOptions)) {
+        const copy = [...q.options];
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        q._shuffledOptions = copy;
+      }
+      const opts = q._shuffledOptions;
       unlockedHints = 0;
       mcqAnswered = false;
 
@@ -6608,7 +6617,7 @@
         btn.addEventListener('click', () => {
           if (mcqAnswered) return;
           mcqAnswered = true;
-          const opt = q.options[Number(btn.dataset.oidx)];
+          const opt = opts[Number(btn.dataset.oidx)];
           const fb = document.getElementById('mcq-feedback');
           fb.classList.remove('hidden');
 

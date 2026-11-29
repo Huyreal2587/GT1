@@ -4901,7 +4901,7 @@
       };
 
       const renderAdminUI = () => {
-        const prevListEl = document.querySelector('#modal-body .overflow-y-auto');
+        const prevListEl = document.getElementById('adm-accounts-scroll');
         const prevScrollTop = prevListEl ? prevListEl.scrollTop : 0;
         const prevModalScroll = document.getElementById('modal-body')?.scrollTop || 0;
         const accs = getAccounts();
@@ -5080,7 +5080,7 @@
                   </select>
                 </div>
 
-                <div class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                <div id="adm-accounts-scroll" class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
                   ${entries.length === 0 ? '<div class="text-xs text-slate-400 text-center py-4">Không tìm thấy tài khoản nào.</div>' : entries.map(e => `
                     <div class="p-2.5 rounded-xl bg-slate-900/70 border border-slate-700/50 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div>
@@ -5108,8 +5108,11 @@
         `);
 
         __adminModalRefreshFn = renderAdminUI;
-        const newListEl = document.querySelector('#modal-body .overflow-y-auto');
-        if (newListEl && prevScrollTop > 0) newListEl.scrollTop = prevScrollTop;
+        const newListEl = document.getElementById('adm-accounts-scroll');
+        if (newListEl) {
+          if (prevScrollTop > 0) newListEl.scrollTop = prevScrollTop;
+          newListEl.addEventListener('scroll', () => { window.__admLastScrollTs = Date.now(); }, { passive: true });
+        }
         const mbEl = document.getElementById('modal-body');
         if (mbEl && prevModalScroll > 0) mbEl.scrollTop = prevModalScroll;
         document.getElementById('btn-close-adm').onclick = closeModal;
@@ -6227,7 +6230,7 @@
             const changed = JSON.stringify(d.users) !== JSON.stringify(window.__serverLbUsers || []);
             window.__serverLbUsers = d.users;
             window.__serverLbTs = Date.now();
-            if (cb && (changed || forceCb)) cb();
+            if (cb && changed) cb();
           }
         })
         .catch(() => {})
@@ -10321,9 +10324,10 @@
           const el = document.getElementById('comm-online-count');
           if (el && typeof data.onlineCount === 'number') el.textContent = String(data.onlineCount);
           if (Array.isArray(data.accounts)) {
-            const changed = JSON.stringify(data.accounts) !== JSON.stringify(__serverAdminAccounts || []);
+            const norm = (arr) => (arr || []).map(({ last_seen_at, ...rest }) => rest);
+            const changed = JSON.stringify(norm(data.accounts)) !== JSON.stringify(norm(__serverAdminAccounts));
             __serverAdminAccounts = data.accounts;
-            if (cb && changed) cb();
+            if (cb && (changed || forceCb)) cb();
           }
           return;
         }
@@ -10428,7 +10432,7 @@
       if (typeof __adminModalRefreshFn === 'function' && typeof syncAdminFromServer === 'function') {
         const ae = document.activeElement;
         const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT');
-        if (!typing) syncAdminFromServer(__adminModalRefreshFn);
+        if (!typing && (Date.now() - (window.__admLastScrollTs || 0) > 4000)) syncAdminFromServer(__adminModalRefreshFn);
       }
       if (typeof window.__activeDmSyncFn === 'function') {
         const modal = document.getElementById('modal-container');

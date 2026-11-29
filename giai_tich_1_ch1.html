@@ -666,9 +666,10 @@
           <div class="space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="text-xs font-semibold text-slate-300">Chat &amp; Chia sẻ công thức</div>
-              <div class="flex gap-1">
+              <div class="flex flex-wrap items-center gap-1">
                 <button type="button" data-cmode="squad" class="chat-mode-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white">💬 Chat Nhóm</button>
                 <button type="button" data-cmode="global" class="chat-mode-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300">🌐 Chat Toàn Server</button>
+                <button type="button" id="btn-admin-clear-global-chat" class="hidden px-2 py-1 rounded-lg text-[11px] font-bold bg-rose-600/25 border border-rose-500/40 text-rose-300 hover:bg-rose-600/40" title="Admin: Xóa toàn bộ lịch sử Chat Toàn Server">🗑️ Xóa lịch sử</button>
               </div>
             </div>
             <div id="squad-chat-messages" class="h-48 overflow-y-auto space-y-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-xs"></div>
@@ -735,9 +736,12 @@
 
         <!-- Anonymous Q&A -->
         <div class="glass rounded-2xl p-5 space-y-4">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-bold text-base flex items-center gap-2"><i data-lucide="message-circle-question" class="w-4 h-4 text-violet-400"></i> Hỏi đáp Ẩn danh</h2>
-            <span class="text-[11px] text-emerald-400">+20 XP/giải đáp</span>
+            <div class="flex items-center gap-2">
+              <button type="button" id="btn-admin-clear-qa" class="hidden px-2 py-1 rounded-lg text-[11px] font-bold bg-rose-600/25 border border-rose-500/40 text-rose-300 hover:bg-rose-600/40">🗑️ Xóa tất cả</button>
+              <span class="text-[11px] text-emerald-400">+20 XP/giải đáp</span>
+            </div>
           </div>
           <form id="qa-form" class="space-y-2 p-3 rounded-xl bg-slate-900/60 border border-slate-700/50">
             <textarea id="qa-input" rows="2" placeholder="Đặt câu hỏi về kiến thức Giải Tích 1 (hỗ trợ $LaTeX$)..." class="w-full px-3 py-2 rounded-lg bg-slate-950/70 border border-slate-700 text-xs focus:outline-none focus:border-indigo-500"></textarea>
@@ -7752,6 +7756,8 @@
       }).join('');
     }
     function renderActiveChatBox(skipFetch = false) {
+      const clearGlobalBtn = document.getElementById('btn-admin-clear-global-chat');
+      if (clearGlobalBtn) clearGlobalBtn.classList.toggle('hidden', !(isAdminUser(currentUser) && activeChatMode === 'global'));
       const chatBox = document.getElementById('squad-chat-messages');
       if (!chatBox) return;
       const ch = getCurrentChatChannel();
@@ -7821,6 +7827,43 @@
         if (msg.channel === getCurrentChatChannel()) renderActiveChatBox(true);
       }
     };
+    const btnClearGlobalChat = document.getElementById('btn-admin-clear-global-chat');
+    if (btnClearGlobalChat) {
+      btnClearGlobalChat.addEventListener('click', () => {
+        if (!isAdminUser(currentUser)) return;
+        openModal(`
+          <div class="space-y-4">
+            <h3 class="font-bold text-base text-rose-300">Xác nhận xóa lịch sử Chat Toàn Server?</h3>
+            <p class="text-xs text-slate-300">Toàn bộ tin nhắn trong kênh Chat Toàn Server sẽ bị xóa vĩnh viễn cho tất cả người dùng.</p>
+            <div class="flex justify-end gap-2">
+              <button id="btn-cancel-clr-gchat" class="px-3 py-1.5 rounded-lg glass text-xs">Hủy</button>
+              <button id="btn-confirm-clr-gchat" class="px-4 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Xóa lịch sử</button>
+            </div>
+          </div>
+        `);
+        document.getElementById('btn-cancel-clr-gchat').onclick = closeModal;
+        document.getElementById('btn-confirm-clr-gchat').onclick = () => {
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token) {
+            fetch(base + '/api/chat/global', { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })
+              .then(r => {
+                if (r.ok) {
+                  __serverChatCache['global'] = [];
+                  renderActiveChatBox(true);
+                  showToast('Đã xóa toàn bộ lịch sử Chat Toàn Server!', 'warn');
+                }
+              }).catch(() => {});
+          } else {
+            localStorage.removeItem('gt1_global_chat_v1');
+            __serverChatCache['global'] = [];
+            renderActiveChatBox(true);
+            showToast('Đã xóa lịch sử Chat Toàn Server!', 'warn');
+          }
+          closeModal();
+        };
+      });
+    }
+
     document.querySelectorAll('.chat-mode-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         activeChatMode = btn.dataset.cmode || 'squad';
@@ -8734,6 +8777,8 @@
       if (!skipFetch && getServerApiBase()) {
         fetchServerQA(() => renderQA(true));
       }
+      const clearQaBtn = document.getElementById('btn-admin-clear-qa');
+      if (clearQaBtn) clearQaBtn.classList.toggle('hidden', !isAdminUser(currentUser));
       const myName = state.profile.name || 'Bạn';
       const posts = Array.isArray(__serverQaPosts) ? __serverQaPosts : state.qaPosts;
       const list = document.getElementById('qa-list');
@@ -8743,7 +8788,10 @@
         <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-700/50 space-y-2 text-xs">
           <div class="flex items-center justify-between text-[11px] text-slate-400">
             ${p.isAnon ? `<span class="font-semibold text-violet-300">${escapeHtml(p.author)}</span>` : `<button data-view-user="${escapeHtml(p.author)}" class="btn-view-user font-semibold text-indigo-300 hover:underline">${escapeHtml(p.author)}</button>`}
-            <span>Giải Tích 1</span>
+            <div class="flex items-center gap-2">
+              <span>Giải Tích 1</span>
+              ${isAdminUser(currentUser) ? `<button type="button" data-delqaid="${p.id}" class="btn-admin-del-qa text-rose-400 hover:text-rose-200 font-bold" title="Admin xóa câu hỏi">×</button>` : ''}
+            </div>
           </div>
           <div class="font-medium text-slate-100">${escapeHtml(p.question)}</div>
           <div class="space-y-1.5 pl-2.5 border-l-2 border-slate-700">
@@ -8769,6 +8817,24 @@
         </div>
       `;
       }).join('');
+
+      list.querySelectorAll('.btn-admin-del-qa').forEach(btn => {
+        btn.onclick = () => {
+          if (!isAdminUser(currentUser)) return;
+          const qid = String(btn.dataset.delqaid);
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token && /^\d+$/.test(qid)) {
+            fetch(base + '/api/qa/' + qid, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })
+              .then(() => fetchServerQA(() => renderQA(true)))
+              .catch(() => {});
+          } else {
+            state.qaPosts = (state.qaPosts || []).filter(x => String(x.id) !== qid);
+            saveState();
+            renderQA(true);
+          }
+          showToast('Đã xóa câu hỏi!', 'info');
+        };
+      });
 
       list.querySelectorAll('.btn-qa-react').forEach(btn => {
         btn.onclick = () => {
@@ -8875,6 +8941,43 @@
       });
       renderMath(list);
     }
+    const btnClearQaAll = document.getElementById('btn-admin-clear-qa');
+    if (btnClearQaAll) {
+      btnClearQaAll.addEventListener('click', () => {
+        if (!isAdminUser(currentUser)) return;
+        openModal(`
+          <div class="space-y-4">
+            <h3 class="font-bold text-base text-rose-300">Xác nhận xóa toàn bộ lịch sử Hỏi đáp?</h3>
+            <p class="text-xs text-slate-300">Tất cả câu hỏi và câu trả lời trong mục Hỏi đáp Ẩn danh sẽ bị xóa vĩnh viễn.</p>
+            <div class="flex justify-end gap-2">
+              <button id="btn-cancel-clr-qa" class="px-3 py-1.5 rounded-lg glass text-xs">Hủy</button>
+              <button id="btn-confirm-clr-qa" class="px-4 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Xóa tất cả</button>
+            </div>
+          </div>
+        `);
+        document.getElementById('btn-cancel-clr-qa').onclick = closeModal;
+        document.getElementById('btn-confirm-clr-qa').onclick = () => {
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token) {
+            fetch(base + '/api/qa/all', { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })
+              .then(r => {
+                if (r.ok) {
+                  __serverQaPosts = [];
+                  renderQA(true);
+                  showToast('Đã xóa toàn bộ lịch sử câu hỏi!', 'warn');
+                }
+              }).catch(() => {});
+          } else {
+            state.qaPosts = [];
+            saveState();
+            renderQA(true);
+            showToast('Đã xóa toàn bộ lịch sử câu hỏi!', 'warn');
+          }
+          closeModal();
+        };
+      });
+    }
+
     document.getElementById('qa-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const inp = document.getElementById('qa-input');
@@ -10156,6 +10259,13 @@
               if (typeof window.__onServerDmMsg === 'function') window.__onServerDmMsg(msg);
             } else if (msg.type === 'chat_react') {
               if (typeof window.__onServerChatReact === 'function') window.__onServerChatReact(msg);
+            } else if (msg.type === 'chat_clear') {
+              if (msg.channel && typeof __serverChatCache === 'object') {
+                __serverChatCache[msg.channel] = [];
+                if (typeof getCurrentChatChannel === 'function' && msg.channel === getCurrentChatChannel() && typeof renderActiveChatBox === 'function') {
+                  renderActiveChatBox(true);
+                }
+              }
             } else if (msg.type === 'leaderboard_update') {
               window.__serverLbTs = 0;
               if (typeof syncServerLeaderboardsIfNeeded === 'function') {

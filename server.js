@@ -380,6 +380,28 @@ app.post('/api/qa/:id/answer', authMiddleware, async (req, res) => {
   }
 });
 
+app.delete('/api/qa/all', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền xóa toàn bộ câu hỏi.' });
+  try {
+    await pool.query('DELETE FROM qa_posts');
+    broadcastWS({ type: 'qa_update' });
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Không thể xóa lịch sử câu hỏi.' });
+  }
+});
+
+app.delete('/api/qa/:id', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền xóa câu hỏi.' });
+  try {
+    await pool.query('DELETE FROM qa_posts WHERE id = $1', [Number(req.params.id)]);
+    broadcastWS({ type: 'qa_update' });
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Không thể xóa câu hỏi.' });
+  }
+});
+
 app.post('/api/qa/:id/react', authMiddleware, async (req, res) => {
   try {
     const pid = Number(req.params.id);
@@ -443,6 +465,17 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
     res.json({ message: rows[0] });
   } catch {
     res.status(500).json({ error: 'Không thể gửi tin nhắn.' });
+  }
+});
+
+app.delete('/api/chat/global', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền xóa lịch sử chat.' });
+  try {
+    await pool.query("DELETE FROM chat_messages WHERE channel = 'global'");
+    broadcastWS({ type: 'chat_clear', channel: 'global' });
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Không thể xóa lịch sử chat toàn server.' });
   }
 });
 

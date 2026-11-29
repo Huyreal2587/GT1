@@ -10107,27 +10107,78 @@
       } catch {}
     }
     let __wsConn = null;
+    let __wsPingTimer = null;
+    let __wsReconnectTimer = null;
     let __serverAdminAccounts = null;
     function connectRealtimeWS() {
       const base = getServerApiBase();
       const token = getJwtToken();
       if (!base || !token || typeof WebSocket === 'undefined') return;
+      if (__wsReconnectTimer) { clearTimeout(__wsReconnectTimer); __wsReconnectTimer = null; }
       try {
-        if (__wsConn) { __wsConn.close(); __wsConn = null; }
+        if (__wsConn) {
+          __wsConn.onclose = null;
+          __wsConn.close();
+          __wsConn = null;
+        }
         const wsUrl = base.replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(token);
         __wsConn = new WebSocket(wsUrl);
+        __wsConn.onopen = () => {
+          if (__wsPingTimer) clearInterval(__wsPingTimer);
+          __wsPingTimer = setInterval(() => {
+            if (__wsConn && __wsConn.readyState === 1) {
+              try { __wsConn.send(JSON.stringify({ type: 'ping' })); } catch {}
+            }
+          }, 20000);
+        };
+        __wsConn.onclose = () => {
+          if (__wsPingTimer) { clearInterval(__wsPingTimer); __wsPingTimer = null; }
+          if (getJwtToken() && currentUser) {
+            __wsReconnectTimer = setTimeout(connectRealtimeWS, 3500);
+          }
+        };
         __wsConn.onmessage = (ev) => {
           try {
             const msg = JSON.parse(ev.data);
-            if (msg.type === 'online_count') {
+            if (msg.type === 'online_count' || msg.type === 'pong') {
               const el = document.getElementById('comm-online-count');
-              if (el) el.textContent = String(msg.count);
+              if (el && typeof (msg.count ?? msg.online) === 'number') el.textContent = String(msg.count ?? msg.online);
             } else if (msg.type === 'chat_msg') {
               if (typeof window.__onServerChatMsg === 'function') window.__onServerChatMsg(msg);
             } else if (msg.type === 'dm_msg') {
               if (typeof window.__onServerDmMsg === 'function') window.__onServerDmMsg(msg);
             } else if (msg.type === 'chat_react') {
               if (typeof window.__onServerChatReact === 'function') window.__onServerChatReact(msg);
+            } else if (msg.type === 'leaderboard_update') {
+              window.__serverLbTs = 0;
+              if (typeof syncServerLeaderboardsIfNeeded === 'function') {
+                syncServerLeaderboardsIfNeeded(() => {
+                  if (typeof renderExamLeaderboards === 'function') renderExamLeaderboards();
+                  if (typeof renderFriendsAndLeagues === 'function') renderFriendsAndLeagues();
+                });
+              }
+            } else if (msg.type === 'qa_update') {
+              if (typeof fetchServerQA === 'function' && typeof renderQA === 'function') {
+                fetchServerQA(() => renderQA(true));
+              }
+            } else if (msg.type === 'feedback_update') {
+              if (typeof fetchServerFeedbacks === 'function') fetchServerFeedbacks();
+            } else if (msg.type === 'admin_update') {
+              if (typeof __adminModalRefreshFn === 'function' && typeof syncAdminFromServer === 'function') {
+                syncAdminFromServer(__adminModalRefreshFn);
+              }
+              if (base && token && currentUser) {
+                fetch(base + '/api/state', { headers: { Authorization: 'Bearer ' + token } })
+                  .then(r => r.ok ? r.json() : null)
+                  .then(d => {
+                    if (d && d.state && Object.keys(d.state).length) {
+                      state = { ...structuredClone(DEFAULT_STATE), ...d.state };
+                      try { localStorage.setItem(getUserStorageKey(currentUser), JSON.stringify(state)); } catch {}
+                      updateHUD();
+                      checkAndShowUserWarnings();
+                    }
+                  }).catch(() => {});
+              }
             }
           } catch {}
         };

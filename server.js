@@ -183,6 +183,8 @@ app.put('/api/state', authMiddleware, async (req, res) => {
        WHERE id = $7`,
       [xp, coins, examScoreCh1, duelWins, displayName, bio, req.user.id]
     );
+    lbCache.xp.ts = 0; lbCache.exam.ts = 0;
+    broadcastWS({ type: 'leaderboard_update' });
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: 'Không thể lưu dữ liệu.' });
@@ -258,6 +260,9 @@ app.post('/api/admin/resources', authMiddleware, async (req, res) => {
         [Number(userId), stateJson]
       );
     }
+    lbCache.xp.ts = 0; lbCache.exam.ts = 0;
+    broadcastWS({ type: 'admin_update', targetUserId: Number(userId) });
+    broadcastWS({ type: 'leaderboard_update' });
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: 'Không thể cập nhật tài nguyên.' });
@@ -304,6 +309,7 @@ app.post('/api/feedbacks', authMiddleware, async (req, res) => {
       'INSERT INTO feedbacks (username, stars, category, comment) VALUES ($1, $2, $3, $4) RETURNING id, username, stars, category, comment, created_at',
       [req.user.username, st, cat, txt]
     );
+    broadcastWS({ type: 'feedback_update' });
     res.json({ feedback: rows[0] });
   } catch {
     res.status(500).json({ error: 'Không thể gửi đánh giá.' });
@@ -314,6 +320,7 @@ app.delete('/api/feedbacks/:id', authMiddleware, async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền xóa đánh giá.' });
   try {
     await pool.query('DELETE FROM feedbacks WHERE id = $1', [Number(req.params.id)]);
+    broadcastWS({ type: 'feedback_update' });
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: 'Không thể xóa đánh giá.' });
@@ -345,6 +352,7 @@ app.post('/api/qa', authMiddleware, async (req, res) => {
        RETURNING id, is_anon, anon_label, question, answers_json, reactions_json, created_at`,
       [req.user.id, Boolean(isAnon), isAnon ? String(anonLabel || 'Ẩn danh') : req.user.username, q]
     );
+    broadcastWS({ type: 'qa_update' });
     res.json({ post: { ...rows[0], author_username: req.user.username } });
   } catch {
     res.status(500).json({ error: 'Không thể đăng câu hỏi.' });
@@ -361,6 +369,7 @@ app.post('/api/qa/:id/answer', authMiddleware, async (req, res) => {
     const ans = Array.isArray(rows[0].answers_json) ? rows[0].answers_json : [];
     ans.push({ author: req.user.username, text, votes: 0, verified: false, reactions: {} });
     await pool.query('UPDATE qa_posts SET answers_json = $1 WHERE id = $2', [JSON.stringify(ans), pid]);
+    broadcastWS({ type: 'qa_update' });
     res.json({ ok: true, answers: ans });
   } catch {
     res.status(500).json({ error: 'Không thể gửi trả lời.' });
@@ -393,6 +402,7 @@ app.post('/api/qa/:id/react', authMiddleware, async (req, res) => {
       rx[emoji] = list;
       await pool.query('UPDATE qa_posts SET reactions_json = $1 WHERE id = $2', [JSON.stringify(rx), pid]);
     }
+    broadcastWS({ type: 'qa_update' });
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: 'Lỗi thả cảm xúc.' });
@@ -530,6 +540,13 @@ app.get('/api/leaderboard', async (req, res) => {
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 const onlineSockets = new Map(); // userId -> Set<ws>
+
+function broadcastWS(obj) {
+  const payload = JSON.stringify(obj);
+  wss.clients.forEach((client) => {
+    if (client.readyState === 1) client.send(payload);
+  });
+}
 
 function broadcastOnlineCount() {
   const payload = JSON.stringify({ type: 'online_count', count: getActiveOnlineCount() });

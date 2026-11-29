@@ -1896,6 +1896,36 @@
         return structuredClone(DEFAULT_STATE);
       }
     }
+    function sanitizeEquippedItems(st) {
+      if (!st || typeof st !== 'object') return false;
+      let changed = false;
+      const owned = Array.isArray(st.ownedItems) ? st.ownedItems : [];
+      if (st.profile && st.profile.chibi) {
+        ['outfit', 'hat', 'accessory', 'back'].forEach(slot => {
+          const val = st.profile.chibi[slot];
+          if (val && val !== 'none' && typeof SHOP_ITEMS !== 'undefined' && SHOP_ITEMS.some(x => x.id === val) && !owned.includes(val)) {
+            st.profile.chibi[slot] = 'none';
+            changed = true;
+          }
+        });
+      }
+      if (st.activeTheme && st.activeTheme !== 'default' && typeof SHOP_ITEMS !== 'undefined') {
+        const th = SHOP_ITEMS.find(x => x.type === 'theme' && x.value === st.activeTheme);
+        if (th && !owned.includes(th.id)) {
+          st.activeTheme = 'default';
+          changed = true;
+        }
+      }
+      if (st.profile && st.profile.activeFrame && st.profile.activeFrame !== 'none' && typeof SHOP_ITEMS !== 'undefined') {
+        const fr = SHOP_ITEMS.find(x => x.type === 'frame' && x.value === st.profile.activeFrame);
+        if (fr && !owned.includes(fr.id)) {
+          st.profile.activeFrame = 'none';
+          changed = true;
+        }
+      }
+      return changed;
+    }
+
     function saveState() {
       if (isAdminUser(currentUser)) state.coins = 999999;
       try { localStorage.setItem(getUserStorageKey(currentUser), JSON.stringify(state)); } catch (e) {}
@@ -5222,6 +5252,7 @@
           document.querySelectorAll('.btn-adm-del-item').forEach(b => b.onclick = () => {
             const oid = b.dataset.delOid;
             detailEntry.uState.ownedItems = (detailEntry.uState.ownedItems || []).filter(x => x !== oid);
+            sanitizeEquippedItems(detailEntry.uState);
             saveUserStateObj(detailEntry.acc.username, detailEntry.uState);
             renderAdminUI();
             showToast('Đã xóa vật phẩm khỏi tài khoản!', 'info');
@@ -9835,10 +9866,12 @@
             ` : (item.gachaOnly && !owned ? `
               <button data-goto-gacha="1" class="btn-goto-gacha w-full py-2 rounded-lg text-xs font-bold bg-red-600/25 border border-red-500/45 text-red-200 hover:bg-red-600/40">Chỉ mở qua Gacha ✨</button>
             ` : `
-              <button data-sid="${item.id}" ${isOnceOwned ? 'disabled' : ''} class="btn-buy-shop w-full py-2 rounded-lg text-xs font-bold ${
-                (equipped || isOnceOwned) ? 'bg-emerald-600/30 text-emerald-300 cursor-default' : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+              <button data-sid="${item.id}" ${isOnceOwned ? 'disabled' : ''} class="btn-buy-shop w-full py-2 rounded-lg text-xs font-bold transition ${
+                isOnceOwned ? 'bg-emerald-600/30 text-emerald-300 cursor-default'
+                : (equipped ? 'bg-emerald-600/30 hover:bg-rose-600/35 border border-emerald-500/40 hover:border-rose-500/50 text-emerald-300 hover:text-rose-200 cursor-pointer'
+                : 'bg-indigo-600 hover:bg-indigo-500 text-white')
               }">
-                ${isOnceOwned ? 'Đã sở hữu vĩnh viễn ✓' : (equipped ? 'Đang dùng ✓' : (owned && item.type !== 'consumable' ? 'Trang bị / Phát ngay' : (isRepeatable && invCount > 0 ? `Mua thêm (${item.price} Coins) • Có: x${invCount}` : `Mua (${item.price} Coins)`)))}
+                ${isOnceOwned ? 'Đã sở hữu vĩnh viễn ✓' : (equipped ? 'Đang dùng ✓ (Bấm để gỡ)' : (owned && item.type !== 'consumable' ? 'Trang bị / Phát ngay' : (isRepeatable && invCount > 0 ? `Mua thêm (${item.price} Coins) • Có: x${invCount}` : `Mua (${item.price} Coins)`)))}
               </button>
             `)}
           </div>
@@ -9880,7 +9913,25 @@
               if (lbl) lbl.textContent = AudioEngine.tracks[item.trackIdx].name;
             }
           };
+          const isEquipped = (item.type === 'theme' && state.activeTheme === item.value)
+            || (item.type === 'frame' && state.profile.activeFrame === item.value)
+            || (item.type === 'chibi' && state.profile.chibi[item.slot] === item.id)
+            || (item.type === 'sound' && owned && AudioEngine.chordIdx === item.trackIdx);
           if (owned && item.type !== 'consumable') {
+            if (isEquipped) {
+              if (item.type === 'theme') { state.activeTheme = 'default'; applyTheme(); }
+              if (item.type === 'frame') { state.profile.activeFrame = 'none'; }
+              if (item.type === 'chibi') { state.profile.chibi[item.slot] = 'none'; }
+              if (item.type === 'sound') {
+                if (AudioEngine.playing) AudioEngine.toggle();
+                AudioEngine.chordIdx = 0;
+                const lbl = document.getElementById('lofi-track-name');
+                if (lbl) lbl.textContent = AudioEngine.tracks[0].name;
+              }
+              saveState(); updateHUD(); renderShop();
+              showToast(`Đã gỡ trang bị ${item.name}!`, 'info');
+              return;
+            }
             equipItem();
             saveState(); updateHUD(); renderShop();
             showToast(`Đã kích hoạt ${item.name}!`, 'success');
@@ -9923,6 +9974,7 @@
     // 12. INITIALIZATION
     // =========================================================================
     window.addEventListener('DOMContentLoaded', () => {
+      if (sanitizeEquippedItems(state)) saveState();
       applyTheme();
       updateHUD();
       renderSkillTree();
@@ -10309,8 +10361,11 @@
                   .then(d => {
                     if (d && d.state && Object.keys(d.state).length) {
                       state = { ...structuredClone(DEFAULT_STATE), ...d.state };
+                      sanitizeEquippedItems(state);
                       try { localStorage.setItem(getUserStorageKey(currentUser), JSON.stringify(state)); } catch {}
+                      applyTheme();
                       updateHUD();
+                      renderShop();
                       checkAndShowUserWarnings();
                     }
                   }).catch(() => {});

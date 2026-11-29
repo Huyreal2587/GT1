@@ -757,7 +757,7 @@
 
         <div class="glass rounded-2xl p-5 space-y-4">
           <h2 class="font-bold text-base flex items-center gap-2"><i data-lucide="zap" class="w-4 h-4 text-amber-400"></i> Ôn tập Ngắt quãng (60s)</h2>
-          <p class="text-xs text-slate-400">Mini-game tốc độ: Chọn nhanh Đúng/Sai các điều kiện định lý và công thức Chương 1.</p>
+          <p class="text-xs text-slate-400">Mini-game tốc độ (24 câu Ch1–Ch3, lặp lại khi hết): chỉ nhận Xu/XP 1 lần cho mỗi câu đúng lần đầu.</p>
           <div id="sr-game-box" class="p-4 rounded-xl bg-slate-900/70 border border-slate-700/50 space-y-3"></div>
         </div>
       </div>
@@ -1472,14 +1472,33 @@
     ];
 
     const SPACED_REP_CARDS = [
-      { stmt: 'Hàm $f$ liên tục trên $[a,b]$ thì liên tục đều trên $[a,b]$ (Heine-Cantor).', isTrue: true },
-      { stmt: 'Có thể thay $\\sin x \\sim x$ và $\\tan x \\sim x$ vào hiệu $\\sin x - \\tan x$ để tính $\\lim_{x\\to 0}\\frac{\\sin x - \\tan x}{x^3}$.', isTrue: false },
-      { stmt: 'Với hàm một biến, $f$ khả vi tại $x_0 \\Leftrightarrow f$ có đạo hàm hữu hạn tại $x_0$.', isTrue: true },
-      { stmt: 'Vi phân cấp hai $d^2y = f\'\'(x)dx^2$ có tính bất biến ngay cả khi $x = x(t)$.', isTrue: false },
-      { stmt: 'Nếu $\\lim_{x\\to a} \\frac{f\'(x)}{g\'(x)}$ không tồn tại thì chắc chắn $\\lim_{x\\to a} \\frac{f(x)}{g(x)}$ cũng không tồn tại.', isTrue: false },
-      { stmt: 'Khi $x\\to +\\infty$, hàm mũ $a^x$ ($a>1$) là VCL bậc cao hơn $x^{2025}$.', isTrue: true },
-      { stmt: 'Nếu $f(a)=f(b)$, $f$ liên tục trên $[a,b]$ nhưng không có đạo hàm tại $c_0\\in(a,b)$ thì vẫn chắc chắn tồn tại $c$ để $f\'(c)=0$.', isTrue: false },
-      { stmt: 'Khi $x\\to 0$, $1 - \\cos x \\sim \\frac{x^2}{2}$.', isTrue: true }
+      // Chương 1 (10 câu)
+      { id: 'sr1', ch: 'Ch1', stmt: 'Hàm $f$ liên tục trên $[a,b]$ thì liên tục đều trên $[a,b]$ (Định lý Heine–Cantor).', isTrue: true },
+      { id: 'sr2', ch: 'Ch1', stmt: 'Có thể thay $\\sin x \\sim x$ và $\\tan x \\sim x$ vào hiệu $\\sin x - \\tan x$ khi $x\\to 0$.', isTrue: false },
+      { id: 'sr3', ch: 'Ch1', stmt: 'Với hàm 1 biến, $f$ khả vi tại $x_0 \\Leftrightarrow f$ có đạo hàm hữu hạn tại $x_0$.', isTrue: true },
+      { id: 'sr4', ch: 'Ch1', stmt: 'Vi phân cấp hai $d^2y = f\'\'(x)dx^2$ vẫn bất biến ngay cả khi $x = x(t)$ không phải biến độc lập.', isTrue: false },
+      { id: 'sr5', ch: 'Ch1', stmt: 'Nếu $\\lim_{x\\to a} \\frac{f\'(x)}{g\'(x)}$ không tồn tại thì chắc chắn $\\lim_{x\\to a} \\frac{f(x)}{g(x)}$ không tồn tại.', isTrue: false },
+      { id: 'sr6', ch: 'Ch1', stmt: 'Khi $x\\to +\\infty$, hàm mũ $a^x$ ($a>1$) là VCL bậc cao hơn $x^{2025}$.', isTrue: true },
+      { id: 'sr7', ch: 'Ch1', stmt: 'Nếu $f(a)=f(b)$, $f$ liên tục trên $[a,b]$ nhưng không khả vi tại 1 điểm trong $(a,b)$ thì vẫn chắc chắn có $f\'(c)=0$.', isTrue: false },
+      { id: 'sr8', ch: 'Ch1', stmt: 'Khi $x\\to 0$, $1 - \\cos x \\sim \\frac{x^2}{2}$.', isTrue: true },
+      { id: 'sr9', ch: 'Ch1', stmt: 'Nếu $f\'(x_0) = 0$ thì $x_0$ chắc chắn là điểm cực trị của hàm số $f(x)$.', isTrue: false },
+      { id: 'sr10', ch: 'Ch1', stmt: 'Hàm $y = |x|$ liên tục tại $x = 0$ nhưng không có đạo hàm tại $x = 0$.', isTrue: true },
+      // Chương 2 (8 câu)
+      { id: 'sr11', ch: 'Ch2', stmt: 'Tích phân suy rộng $\\int_1^{+\\infty} \\frac{dx}{x^\\alpha}$ hội tụ khi và chỉ khi $\\alpha > 1$.', isTrue: true },
+      { id: 'sr12', ch: 'Ch2', stmt: 'Tích phân suy rộng $\\int_0^1 \\frac{dx}{x^\\alpha}$ hội tụ khi và chỉ khi $\\alpha > 1$.', isTrue: false },
+      { id: 'sr13', ch: 'Ch2', stmt: 'Áp dụng công thức Newton–Leibniz $\\int_{-1}^1 \\frac{dx}{x^2} = [-\\frac{1}{x}]_{-1}^1 = -2$ là đúng.', isTrue: false },
+      { id: 'sr14', ch: 'Ch2', stmt: 'Đạo hàm theo cận trên: $\\frac{d}{dx}\\int_a^{u(x)} f(t)\\,dt = f(u(x))\\cdot u\'(x)$ (với $f$ liên tục).', isTrue: true },
+      { id: 'sr15', ch: 'Ch2', stmt: 'Nếu $\\int_a^{+\\infty} |f(x)|\\,dx$ hội tụ thì $\\int_a^{+\\infty} f(x)\\,dx$ cũng hội tụ.', isTrue: true },
+      { id: 'sr16', ch: 'Ch2', stmt: 'Thể tích vật thể tròn xoay khi quay $y=f(x)\\ge 0$ quanh $Ox$ trên $[a,b]$ là $V_x = \\pi\\int_a^b y^2\\,dx$.', isTrue: true },
+      { id: 'sr17', ch: 'Ch2', stmt: 'Đổi biến $x = \\varphi(t)$ trong tích phân xác định không cần đổi hai cận tích phân.', isTrue: false },
+      { id: 'sr18', ch: 'Ch2', stmt: 'Diện tích hình quạt cong trong tọa độ cực $r=r(\\varphi)$ từ $\\alpha$ đến $\\beta$ là $S = \\frac{1}{2}\\int_{\\alpha}^{\\beta} r^2(\\varphi)\\,d\\varphi$.', isTrue: true },
+      // Chương 3 (6 câu)
+      { id: 'sr19', ch: 'Ch3', stmt: 'Tồn tại hai giới hạn lặp bằng nhau tại $(0,0)$ thì chắc chắn tồn tại giới hạn kép $\\lim_{(x,y)\\to(0,0)} f(x,y)$.', isTrue: false },
+      { id: 'sr20', ch: 'Ch3', stmt: 'Theo Định lý Schwarz, nếu $f\'\'_{xy}, f\'\'_{yx}$ liên tục tại $M_0$ thì $f\'\'_{xy}(M_0) = f\'\'_{yx}(M_0)$.', isTrue: true },
+      { id: 'sr21', ch: 'Ch3', stmt: 'Hàm $z=f(x,y)$ có các đạo hàm riêng tại $M_0$ thì chắc chắn khả vi tại $M_0$.', isTrue: false },
+      { id: 'sr22', ch: 'Ch3', stmt: 'Với cực trị tự do, nếu $\\Delta = AC - B^2 > 0$ và $A > 0$ thì điểm dừng là điểm cực tiểu.', isTrue: true },
+      { id: 'sr23', ch: 'Ch3', stmt: 'Với $\\Delta = AC - B^2 < 0$, điểm dừng là điểm yên ngựa (không phải cực trị).', isTrue: true },
+      { id: 'sr24', ch: 'Ch3', stmt: 'Đạo hàm hàm ẩn xác định bởi $F(x,y)=0$ ($F\'_y \\neq 0$) là $y\'(x) = \\frac{F\'_x}{F\'_y}$.', isTrue: false }
     ];
 
     const SHOP_ITEMS = [
@@ -1619,6 +1638,7 @@
       completedNodes: [],
       correctMcqs: [],
       trapNotebook: [],
+      rewardedSrIds: [],
       personalNotes: [],
       parsonsSolved: [],
       bossDefeated: false,
@@ -4583,17 +4603,47 @@
     }
 
     const FEEDBACK_KEY = 'gt1_feedbacks_v1';
+    let __serverFeedbacksCache = null;
     function getFeedbacks() {
+      if (Array.isArray(__serverFeedbacksCache)) return __serverFeedbacksCache;
       try {
         const raw = localStorage.getItem(FEEDBACK_KEY);
         return raw ? JSON.parse(raw) : [];
       } catch { return []; }
     }
     function saveFeedbacks(list) {
+      __serverFeedbacksCache = list;
       try { localStorage.setItem(FEEDBACK_KEY, JSON.stringify(list)); } catch {}
     }
+    async function fetchServerFeedbacks(cb) {
+      const base = getServerApiBase();
+      if (!base) { if (cb) cb(); return; }
+      try {
+        const res = await fetch(base + '/api/feedbacks');
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.feedbacks)) {
+            const normalized = data.feedbacks.map(f => ({
+              id: String(f.id),
+              serverId: f.id,
+              username: f.username,
+              displayName: f.username,
+              stars: Number(f.stars || 5),
+              category: f.category || 'Chung',
+              comment: f.comment || '',
+              createdAt: f.created_at || Date.now()
+            }));
+            saveFeedbacks(normalized);
+          }
+        }
+      } catch {}
+      if (cb) cb();
+    }
 
-    function openAdminFeedbackStatsModal() {
+    function openAdminFeedbackStatsModal(skipFetch = false) {
+      if (!skipFetch && getServerApiBase()) {
+        fetchServerFeedbacks(() => openAdminFeedbackStatsModal(true));
+      }
       const list = getFeedbacks();
       const total = list.length;
       const avg = total ? (list.reduce((s, f) => s + Number(f.stars || 0), 0) / total).toFixed(1) : '0.0';
@@ -4648,8 +4698,16 @@
       document.getElementById('btn-close-fbstats').onclick = closeModal;
       document.querySelectorAll('.btn-del-fb').forEach(b => {
         b.onclick = () => {
-          saveFeedbacks(getFeedbacks().filter(x => x.id !== b.dataset.delfb));
-          openAdminFeedbackStatsModal();
+          const idStr = String(b.dataset.delfb);
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token && /^\d+$/.test(idStr)) {
+            fetch(base + '/api/feedbacks/' + idStr, {
+              method: 'DELETE',
+              headers: { Authorization: 'Bearer ' + token }
+            }).then(() => fetchServerFeedbacks(() => openAdminFeedbackStatsModal(true))).catch(() => {});
+          }
+          saveFeedbacks(getFeedbacks().filter(x => String(x.id) !== idStr));
+          openAdminFeedbackStatsModal(true);
         };
       });
     }
@@ -4715,6 +4773,22 @@
           const comment = document.getElementById('fb-comment').value.trim();
           if (!comment) return;
           const cat = document.getElementById('fb-cat').value;
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token) {
+            fetch(base + '/api/feedbacks', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+              body: JSON.stringify({ stars: pickedStars, category: cat, comment })
+            }).then(r => r.ok ? r.json() : null).then(d => {
+              if (d && d.feedback) {
+                fetchServerFeedbacks(() => renderFb());
+                showToast('Cảm ơn bạn đã gửi đánh giá lên hệ thống!', 'success');
+              } else {
+                showToast('Không thể gửi đánh giá lên server.', 'error');
+              }
+            }).catch(() => showToast('Lỗi kết nối khi gửi đánh giá.', 'error'));
+            return;
+          }
           const all = getFeedbacks();
           all.unshift({
             id: 'fb_' + Date.now(),
@@ -4730,7 +4804,8 @@
           renderFb();
         };
       };
-      renderFb();
+      if (getServerApiBase()) fetchServerFeedbacks(renderFb);
+      else renderFb();
     }
 
     const btnOpenFb = document.getElementById('btn-open-feedback');
@@ -4882,14 +4957,16 @@
                     <div class="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800"><div class="text-slate-400">Vật phẩm</div><div class="font-bold text-indigo-300">${(detailEntry.uState.ownedItems || []).length}</div></div>
                   </div>
 
-                  <div class="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2 text-xs">
-                    <div class="font-bold text-emerald-300">Can thiệp Tài nguyên</div>
+                  <div class="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2.5 text-xs">
+                    <div class="font-bold text-emerald-300">Can thiệp Tài nguyên (Bấm nhanh hoặc nhập số trực tiếp)</div>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="text-slate-400 w-20">Xu (Coins):</span>
                       <button data-delta-coin="-1000" class="btn-adm-coin px-2 py-1 rounded bg-rose-600/30 text-rose-200">-1000</button>
                       <button data-delta-coin="-100" class="btn-adm-coin px-2 py-1 rounded bg-rose-600/30 text-rose-200">-100</button>
                       <button data-delta-coin="100" class="btn-adm-coin px-2 py-1 rounded bg-emerald-600/30 text-emerald-200">+100</button>
                       <button data-delta-coin="1000" class="btn-adm-coin px-2 py-1 rounded bg-emerald-600/30 text-emerald-200">+1000</button>
+                      <input id="adm-inp-coin" type="number" min="0" value="${detailEntry.uState.coins || 0}" class="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-emerald-200" />
+                      <button id="btn-adm-set-coin" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold">Đặt Xu</button>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="text-slate-400 w-20">Tinh Thể:</span>
@@ -4897,12 +4974,16 @@
                       <button data-delta-tkt="-1" class="btn-adm-tkt px-2 py-1 rounded bg-rose-600/30 text-rose-200">-1</button>
                       <button data-delta-tkt="1" class="btn-adm-tkt px-2 py-1 rounded bg-fuchsia-600/30 text-fuchsia-200">+1</button>
                       <button data-delta-tkt="10" class="btn-adm-tkt px-2 py-1 rounded bg-fuchsia-600/30 text-fuchsia-200">+10</button>
+                      <input id="adm-inp-tkt" type="number" min="0" value="${detailEntry.uState.gachaTickets || 0}" class="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-fuchsia-200" />
+                      <button id="btn-adm-set-tkt" class="px-2.5 py-1 rounded bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold">Đặt Tinh Thể</button>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="text-slate-400 w-20">XP:</span>
                       <button data-delta-xp="-100" class="btn-adm-xp px-2 py-1 rounded bg-rose-600/30 text-rose-200">-100</button>
                       <button data-delta-xp="100" class="btn-adm-xp px-2 py-1 rounded bg-amber-600/30 text-amber-200">+100</button>
                       <button data-delta-xp="500" class="btn-adm-xp px-2 py-1 rounded bg-amber-600/30 text-amber-200">+500</button>
+                      <input id="adm-inp-xp" type="number" min="0" value="${detailEntry.uState.xp || 0}" class="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-amber-200" />
+                      <button id="btn-adm-set-xp" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold">Đặt XP</button>
                     </div>
                   </div>
 
@@ -5047,6 +5128,27 @@
             saveUserStateObj(detailEntry.acc.username, detailEntry.uState);
             renderAdminUI();
           });
+          document.getElementById('btn-adm-set-coin').onclick = () => {
+            const v = Math.max(0, Math.floor(Number(document.getElementById('adm-inp-coin').value) || 0));
+            detailEntry.uState.coins = v;
+            saveUserStateObj(detailEntry.acc.username, detailEntry.uState);
+            renderAdminUI();
+            showToast(`Đã đặt Xu của ${detailEntry.acc.username} thành ${v}!`, 'success');
+          };
+          document.getElementById('btn-adm-set-tkt').onclick = () => {
+            const v = Math.max(0, Math.floor(Number(document.getElementById('adm-inp-tkt').value) || 0));
+            detailEntry.uState.gachaTickets = v;
+            saveUserStateObj(detailEntry.acc.username, detailEntry.uState);
+            renderAdminUI();
+            showToast(`Đã đặt Tinh Thể của ${detailEntry.acc.username} thành ${v}!`, 'success');
+          };
+          document.getElementById('btn-adm-set-xp').onclick = () => {
+            const v = Math.max(0, Math.floor(Number(document.getElementById('adm-inp-xp').value) || 0));
+            detailEntry.uState.xp = v;
+            saveUserStateObj(detailEntry.acc.username, detailEntry.uState);
+            renderAdminUI();
+            showToast(`Đã đặt XP của ${detailEntry.acc.username} thành ${v}!`, 'success');
+          };
           document.getElementById('btn-adm-add-item').onclick = () => {
             const iid = document.getElementById('adm-add-item-sel').value;
             if (!Array.isArray(detailEntry.uState.ownedItems)) detailEntry.uState.ownedItems = [];
@@ -8399,19 +8501,20 @@
       showToast('Đã kích hoạt Cảnh báo sớm ở thanh trên cùng!', 'warn');
     });
 
-    // Spaced Repetition Mini-game
-    let srTimer = null, srIdx = 0, srScore = 0, srTime = 60, srActive = false;
+    // Spaced Repetition Mini-game (24 câu Ch1-Ch3, lặp lại khi hết, chỉ thưởng 1 lần/câu đúng)
+    let srTimer = null, srIdx = 0, srScore = 0, srNewRewarded = 0, srTime = 60, srActive = false;
     function renderSRGame() {
       const box = document.getElementById('sr-game-box');
+      state.rewardedSrIds = state.rewardedSrIds || [];
       if (!srActive) {
         box.innerHTML = `
           <div class="text-center space-y-3 py-2">
-            <div class="text-xs text-slate-300">Phản xạ nhanh Đúng/Sai các điều kiện định lý Chương 1 trong 60 giây!</div>
-            <button id="btn-start-sr" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">Chơi ngay (+5 XP/câu đúng)</button>
+            <div class="text-xs text-slate-300 leading-relaxed">Phản xạ nhanh Đúng/Sai <strong>${SPACED_REP_CARDS.length} câu</strong> (Ch1–Ch3) trong 60 giây! Đã nhận thưởng: <strong class="text-emerald-300">${state.rewardedSrIds.length}/${SPACED_REP_CARDS.length}</strong> câu.</div>
+            <button id="btn-start-sr" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">Chơi ngay (+5 XP, +2 Coins / câu đúng mới)</button>
           </div>
         `;
         document.getElementById('btn-start-sr').onclick = () => {
-          srActive = true; srIdx = 0; srScore = 0; srTime = 60;
+          srActive = true; srIdx = 0; srScore = 0; srNewRewarded = 0; srTime = 60;
           if (srTimer) clearInterval(srTimer);
           srTimer = setInterval(() => {
             srTime--;
@@ -8420,7 +8523,11 @@
             if (srTime <= 0) {
               clearInterval(srTimer);
               srActive = false;
-              addRewards(srScore * 5, srScore * 2, `Hoàn thành Ôn tập tốc độ (${srScore} câu)`);
+              if (srNewRewarded > 0) {
+                addRewards(srNewRewarded * 5, srNewRewarded * 2, `Ôn tập ngắt quãng (${srNewRewarded} câu mới đúng)`);
+              } else {
+                showToast(`Hết giờ! Bạn đạt ${srScore} câu đúng (các câu đã nhận thưởng trước đó không cộng lại).`, 'info');
+              }
               renderSRGame();
             }
           }, 1000);
@@ -8430,23 +8537,42 @@
       }
 
       const card = SPACED_REP_CARDS[srIdx % SPACED_REP_CARDS.length];
+      const alreadyRewarded = state.rewardedSrIds.includes(card.id);
       box.innerHTML = `
-        <div class="flex justify-between text-xs text-slate-400">
-          <span>Điểm: <strong class="text-emerald-400">${srScore}</strong></span>
-          <span>Còn: <strong id="sr-time-lbl" class="text-amber-300">${srTime}s</strong></span>
+        <div class="flex flex-wrap justify-between items-center gap-2 text-xs text-slate-400">
+          <div class="flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold text-[10px]">${card.ch}</span>
+            <span>Câu ${(srIdx % SPACED_REP_CARDS.length) + 1}/${SPACED_REP_CARDS.length}</span>
+            ${alreadyRewarded ? '<span class="text-[10px] text-slate-400">(Đã nhận thưởng)</span>' : '<span class="text-[10px] text-amber-300">(+5 XP, +2c)</span>'}
+          </div>
+          <div class="flex items-center gap-3">
+            <span>Điểm: <strong class="text-emerald-400">${srScore}</strong></span>
+            <span>Còn: <strong id="sr-time-lbl" class="text-amber-300">${srTime}s</strong></span>
+          </div>
         </div>
-        <div class="text-xs sm:text-sm font-medium min-h-[60px] flex items-center">${card.stmt}</div>
+        <div class="block text-xs sm:text-sm font-medium leading-relaxed min-h-[72px] py-1.5 break-words">${card.stmt}</div>
         <div class="grid grid-cols-2 gap-2">
-          <button data-ans="true" class="btn-sr-ans py-2 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold">ĐÚNG</button>
-          <button data-ans="false" class="btn-sr-ans py-2 rounded-lg bg-rose-600/25 border border-rose-500/40 text-rose-300 text-xs font-bold">SAI</button>
+          <button data-ans="true" class="btn-sr-ans py-2 rounded-lg bg-emerald-600/25 border border-emerald-500/40 hover:bg-emerald-600/40 text-emerald-300 text-xs font-bold">ĐÚNG</button>
+          <button data-ans="false" class="btn-sr-ans py-2 rounded-lg bg-rose-600/25 border border-rose-500/40 hover:bg-rose-600/40 text-rose-300 text-xs font-bold">SAI</button>
         </div>
       `;
       renderMath(box);
       box.querySelectorAll('.btn-sr-ans').forEach(btn => {
         btn.onclick = () => {
           const picked = btn.dataset.ans === 'true';
-          if (picked === card.isTrue) { srScore++; showToast('Chuẩn xác!', 'success'); }
-          else showToast('Nhầm rồi! Hãy cẩn thận điều kiện.', 'error');
+          if (picked === card.isTrue) {
+            srScore++;
+            if (!state.rewardedSrIds.includes(card.id)) {
+              state.rewardedSrIds.push(card.id);
+              srNewRewarded++;
+              saveState();
+              showToast('Chuẩn xác! (+5 XP, +2 Coins khi hết giờ)', 'success');
+            } else {
+              showToast('Chuẩn xác! (Câu này đã nhận thưởng trước đó)', 'info');
+            }
+          } else {
+            showToast('Nhầm rồi! Hãy cẩn thận điều kiện.', 'error');
+          }
           srIdx++;
           renderSRGame();
         };

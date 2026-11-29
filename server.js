@@ -261,6 +261,45 @@ app.delete('/api/admin/accounts/:id', authMiddleware, async (req, res) => {
   }
 });
 
+// 2c. Community Feedback & Ratings Endpoints
+app.get('/api/feedbacks', async (_req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, username, stars, category, comment, created_at FROM feedbacks ORDER BY id DESC LIMIT 200'
+    );
+    res.json({ feedbacks: rows });
+  } catch {
+    res.status(500).json({ error: 'Lỗi tải danh sách đánh giá.' });
+  }
+});
+
+app.post('/api/feedbacks', authMiddleware, async (req, res) => {
+  try {
+    const { stars, category, comment } = req.body || {};
+    const st = Math.max(1, Math.min(5, Number(stars) || 5));
+    const cat = String(category || 'Chung').slice(0, 48);
+    const txt = String(comment || '').trim().slice(0, 1000);
+    if (!txt) return res.status(400).json({ error: 'Nội dung đánh giá không được trống.' });
+    const { rows } = await pool.query(
+      'INSERT INTO feedbacks (username, stars, category, comment) VALUES ($1, $2, $3, $4) RETURNING id, username, stars, category, comment, created_at',
+      [req.user.username, st, cat, txt]
+    );
+    res.json({ feedback: rows[0] });
+  } catch {
+    res.status(500).json({ error: 'Không thể gửi đánh giá.' });
+  }
+});
+
+app.delete('/api/feedbacks/:id', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền xóa đánh giá.' });
+  try {
+    await pool.query('DELETE FROM feedbacks WHERE id = $1', [Number(req.params.id)]);
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Không thể xóa đánh giá.' });
+  }
+});
+
 // 3. Cached Leaderboard (Top 50 real accounts)
 app.get('/api/leaderboard', async (req, res) => {
   try {
@@ -345,6 +384,16 @@ async function initSchema() {
       const sql = fs.readFileSync(sqlPath, 'utf8');
       await pool.query(sql);
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS banned BOOLEAN NOT NULL DEFAULT FALSE');
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS feedbacks (
+          id BIGSERIAL PRIMARY KEY,
+          username VARCHAR(64) NOT NULL,
+          stars SMALLINT NOT NULL CHECK (stars >= 1 AND stars <= 5),
+          category VARCHAR(48) NOT NULL,
+          comment TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
       const adminHash = await bcrypt.hash('123456789', 10);
       const { rows: admRows } = await pool.query(
         `INSERT INTO users (username, password_hash, role, display_name, coins)

@@ -29,7 +29,7 @@ app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
 app.use(express.json({ limit: '512kb' }));
 
 // Rate limiter to protect against spam/bursts
-const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false });
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 1200, standardHeaders: true, legacyHeaders: false });
 app.use('/api/', apiLimiter);
 
 // In-memory cache for leaderboards (10s TTL) -> zero DB bottleneck at 1,000 CCU
@@ -86,6 +86,7 @@ app.post('/api/auth/register', async (req, res) => {
     const u = rows[0];
     await pool.query('INSERT INTO user_states (user_id, state_json) VALUES ($1, $2)', [u.id, {}]);
     const token = jwt.sign({ id: u.id, username: u.username, role: u.role }, JWT_SECRET, { expiresIn: '14d' });
+    broadcastWS({ type: 'admin_update' });
     res.json({ token, user: u });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Tên tài khoản đã tồn tại.' });
@@ -135,6 +136,7 @@ app.post('/api/auth/guest', async (req, res) => {
     }
     if (!guestUser) return res.status(503).json({ error: 'Không thể tạo tài khoản Khách lúc này.' });
     const token = jwt.sign({ id: guestUser.id, username: guestUser.username, role: 'guest' }, JWT_SECRET, { expiresIn: '1d' });
+    broadcastWS({ type: 'admin_update' });
     res.json({ token, user: guestUser });
   } catch {
     res.status(500).json({ error: 'Lỗi server khi tạo tài khoản Khách.' });
@@ -280,6 +282,8 @@ app.delete('/api/admin/accounts/:id', authMiddleware, async (req, res) => {
       broadcastOnlineCount();
     }
     await pool.query("DELETE FROM users WHERE id = $1 AND role <> 'admin'", [uid]);
+    broadcastWS({ type: 'admin_update' });
+    broadcastWS({ type: 'leaderboard_update' });
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: 'Không thể xóa tài khoản.' });

@@ -2126,6 +2126,7 @@
       if (window.lucide) lucide.createIcons();
     }
     let __adminModalRefreshFn = null;
+      window.__activeDmSyncFn = null;
     function closeModal() {
       __adminModalRefreshFn = null;
       const c = document.getElementById('modal-container');
@@ -7732,8 +7733,11 @@
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.messages)) {
-            __serverChatCache[ch] = data.messages.map(m => ({ id: m.id, user: m.sender, text: m.message, isAnon: m.is_anon, reactions: m.reactions_json || {} }));
-            renderActiveChatBox(true);
+            const mapped = data.messages.map(m => ({ id: m.id, user: m.sender, text: m.message, isAnon: m.is_anon, reactions: m.reactions_json || {} }));
+            if (JSON.stringify(mapped) !== JSON.stringify(__serverChatCache[ch] || [])) {
+              __serverChatCache[ch] = mapped;
+              renderActiveChatBox(true);
+            }
           }
         }
       } catch {}
@@ -8208,6 +8212,7 @@
           }
         } catch {}
       };
+      window.__activeDmSyncFn = syncDMFromServer;
       window.__onServerDmMsg = (msg) => {
         if (!msg) return;
         const fLower = fr.name.toLowerCase();
@@ -8698,7 +8703,7 @@
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.posts)) {
-            __serverQaPosts = data.posts.map(p => ({
+            const mappedQa = data.posts.map(p => ({
               id: String(p.id),
               serverId: p.id,
               author: p.is_anon ? (p.anon_label || 'Ẩn danh') : (p.author_username || 'Học viên'),
@@ -8709,6 +8714,8 @@
               answers: Array.isArray(p.answers_json) ? p.answers_json : [],
               reactions: p.reactions_json || {}
             }));
+            if (JSON.stringify(mappedQa) === JSON.stringify(__serverQaPosts || [])) return;
+            __serverQaPosts = mappedQa;
           }
         }
       } catch {}
@@ -10278,7 +10285,32 @@
         return 0;
       }
     }
-    setInterval(pulseOnlineHeartbeat, 5000);
+    setInterval(pulseOnlineHeartbeat, 3500);
+    setInterval(() => {
+      if (!getServerApiBase() || document.hidden) return;
+      const commTab = document.getElementById('tab-community');
+      if (commTab && !commTab.classList.contains('hidden')) {
+        const ch = typeof getCurrentChatChannel === 'function' ? getCurrentChatChannel() : '';
+        if (ch && typeof fetchChannelChat === 'function') fetchChannelChat(ch);
+        if (typeof fetchServerQA === 'function' && typeof renderQA === 'function') fetchServerQA(() => renderQA(true));
+        if (typeof syncServerLeaderboardsIfNeeded === 'function' && typeof renderFriendsAndLeagues === 'function') {
+          syncServerLeaderboardsIfNeeded(renderFriendsAndLeagues);
+        }
+      }
+      const pracTab = document.getElementById('tab-practice');
+      if (pracTab && !pracTab.classList.contains('hidden') && typeof syncServerLeaderboardsIfNeeded === 'function' && typeof renderExamLeaderboards === 'function') {
+        syncServerLeaderboardsIfNeeded(renderExamLeaderboards);
+      }
+      if (typeof __adminModalRefreshFn === 'function' && typeof syncAdminFromServer === 'function') {
+        const ae = document.activeElement;
+        const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT');
+        if (!typing) syncAdminFromServer(__adminModalRefreshFn);
+      }
+      if (typeof window.__activeDmSyncFn === 'function') {
+        const modal = document.getElementById('modal-container');
+        if (modal && !modal.classList.contains('hidden')) window.__activeDmSyncFn();
+      }
+    }, 3500);
     window.addEventListener('storage', (e) => {
       if (e.key === ACCOUNTS_KEY) {
         enforceCurrentUserValidity();

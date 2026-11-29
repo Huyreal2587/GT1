@@ -4901,6 +4901,9 @@
       };
 
       const renderAdminUI = () => {
+        const prevListEl = document.querySelector('#modal-body .overflow-y-auto');
+        const prevScrollTop = prevListEl ? prevListEl.scrollTop : 0;
+        const prevModalScroll = document.getElementById('modal-body')?.scrollTop || 0;
         const accs = getAccounts();
         const onlineMap = getOnlineMap();
         const nowTs = Date.now();
@@ -5105,8 +5108,12 @@
         `);
 
         __adminModalRefreshFn = renderAdminUI;
+        const newListEl = document.querySelector('#modal-body .overflow-y-auto');
+        if (newListEl && prevScrollTop > 0) newListEl.scrollTop = prevScrollTop;
+        const mbEl = document.getElementById('modal-body');
+        if (mbEl && prevModalScroll > 0) mbEl.scrollTop = prevModalScroll;
         document.getElementById('btn-close-adm').onclick = closeModal;
-        const admRefBtn = document.getElementById('btn-adm-refresh'); if (admRefBtn) admRefBtn.onclick = () => { if (getServerApiBase()) syncAdminFromServer(renderAdminUI); else renderAdminUI(); };
+        const admRefBtn = document.getElementById('btn-adm-refresh'); if (admRefBtn) admRefBtn.onclick = () => { if (getServerApiBase()) syncAdminFromServer(renderAdminUI, true); else renderAdminUI(); };
         const admApiBtn = document.getElementById('btn-save-api-url');
         if (admApiBtn) admApiBtn.onclick = () => {
           const val = (document.getElementById('adm-api-url-inp').value || '').trim().replace(/\/+$/, '');
@@ -5284,7 +5291,7 @@
     }
 
     const btnAdmMgr = document.getElementById('btn-admin-manager');
-    if (btnAdmMgr) btnAdmMgr.addEventListener('click', () => { if (getServerApiBase()) syncAdminFromServer(() => openAdminManagerModal(null)); else openAdminManagerModal(null); });
+    if (btnAdmMgr) btnAdmMgr.addEventListener('click', () => { if (getServerApiBase()) syncAdminFromServer(() => openAdminManagerModal(null), true); else openAdminManagerModal(null); });
     document.getElementById('btn-open-profile').addEventListener('click', openProfileModal);
     document.getElementById('btn-sidebar-customize').addEventListener('click', openProfileModal);
 
@@ -6217,9 +6224,10 @@
         .then(r => r.ok ? r.json() : null)
         .then(d => {
           if (d && Array.isArray(d.users)) {
+            const changed = JSON.stringify(d.users) !== JSON.stringify(window.__serverLbUsers || []);
             window.__serverLbUsers = d.users;
             window.__serverLbTs = Date.now();
-            if (cb) cb();
+            if (cb && (changed || forceCb)) cb();
           }
         })
         .catch(() => {})
@@ -7808,7 +7816,8 @@
           renderActiveChatBox(true);
         };
       });
-      chatBox.scrollTop = chatBox.scrollHeight;
+      const nearBottom = (chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight) < 80;
+      if (nearBottom || !skipFetch) chatBox.scrollTop = chatBox.scrollHeight;
       renderMath(chatBox);
     }
     window.__onServerChatMsg = (msg) => {
@@ -10301,7 +10310,7 @@
         };
       } catch {}
     }
-    async function syncAdminFromServer(cb) {
+    async function syncAdminFromServer(cb, forceCb = false) {
       const base = getServerApiBase();
       const token = getJwtToken();
       if (!base || !token) { __serverAdminAccounts = null; if (cb) cb(); return; }
@@ -10309,9 +10318,14 @@
         const res = await fetch(base + '/api/admin/accounts', { headers: { Authorization: 'Bearer ' + token } });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data.accounts)) __serverAdminAccounts = data.accounts;
           const el = document.getElementById('comm-online-count');
           if (el && typeof data.onlineCount === 'number') el.textContent = String(data.onlineCount);
+          if (Array.isArray(data.accounts)) {
+            const changed = JSON.stringify(data.accounts) !== JSON.stringify(__serverAdminAccounts || []);
+            __serverAdminAccounts = data.accounts;
+            if (cb && changed) cb();
+          }
+          return;
         }
       } catch {}
       if (cb) cb();

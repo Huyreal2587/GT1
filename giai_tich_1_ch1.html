@@ -664,7 +664,13 @@
           <div id="squad-switcher" class="flex flex-wrap gap-1.5"></div>
           <div id="squad-info" class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700/50 space-y-2"></div>
           <div class="space-y-2">
-            <div class="text-xs font-semibold text-slate-300">Chat nhanh & Chia sẻ công thức</div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-semibold text-slate-300">Chat &amp; Chia sẻ công thức</div>
+              <div class="flex gap-1">
+                <button type="button" data-cmode="squad" class="chat-mode-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white">💬 Chat Nhóm</button>
+                <button type="button" data-cmode="global" class="chat-mode-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300">🌐 Chat Toàn Server</button>
+              </div>
+            </div>
             <div id="squad-chat-messages" class="h-48 overflow-y-auto space-y-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-xs"></div>
             <form id="squad-chat-form" class="space-y-1.5">
               <div class="flex gap-2">
@@ -6196,7 +6202,27 @@
       renderExamLeaderboards();
     }
 
+    let __lbFetching = false;
+    function syncServerLeaderboardsIfNeeded(cb) {
+      const base = getServerApiBase();
+      if (!base || __lbFetching) return;
+      if (Date.now() - (window.__serverLbTs || 0) < 4000) return;
+      __lbFetching = true;
+      fetch(base + '/api/leaderboard/all')
+        .then(r => r.ok ? r.json() : null)
+        .then(d => {
+          if (d && Array.isArray(d.users)) {
+            window.__serverLbUsers = d.users;
+            window.__serverLbTs = Date.now();
+            if (cb) cb();
+          }
+        })
+        .catch(() => {})
+        .finally(() => { __lbFetching = false; });
+    }
+
     function renderExamLeaderboards() {
+      syncServerLeaderboardsIfNeeded(renderExamLeaderboards);
       const bestEntries = Object.values(state.examBest);
       const totalScore = bestEntries.reduce((s, e) => s + e.score, 0);
       const totalTime = bestEntries.reduce((s, e) => s + e.timeSec, 0);
@@ -6244,14 +6270,27 @@
 
         const mine = calcSum(state.examBest);
         const rows = [{ name: myName, score: mine.score, timeSec: mine.timeSec, isMe: true }];
+        const seenNames = new Set([myName.toLowerCase(), (currentUser || '').toLowerCase()]);
+        if (Array.isArray(window.__serverLbUsers)) {
+          window.__serverLbUsers.forEach(su => {
+            const uname = String(su.username || '');
+            if (!uname || seenNames.has(uname.toLowerCase()) || isNpcAccount(uname)) return;
+            seenNames.add(uname.toLowerCase());
+            const disp = su.display_name || uname;
+            const stJson = su.state_json || {};
+            const s = calcSum(stJson.examBest || {});
+            rows.push({ name: disp, score: s.score, timeSec: s.timeSec });
+          });
+        }
         try {
           const users = getAccounts();
           Object.keys(users).forEach(uname => {
-            if (uname === currentUser || isNpcAccount(uname)) return;
+            if (seenNames.has(uname.toLowerCase()) || isNpcAccount(uname)) return;
             const raw = localStorage.getItem(getUserStorageKey(uname));
             const parsed = raw ? JSON.parse(raw) : {};
             const disp = (parsed.profile && parsed.profile.name) || uname;
             if (isNpcAccount(disp)) return;
+            seenNames.add(uname.toLowerCase());
             const s = calcSum(parsed.examBest || {});
             rows.push({ name: disp, score: s.score, timeSec: s.timeSec });
           });
@@ -7668,12 +7707,70 @@
         };
       });
 
+      renderActiveChatBox();
+    }
+
+    let activeChatMode = 'squad';
+    let __serverChatCache = {};
+    function getCurrentChatChannel() {
+      if (activeChatMode === 'global') return 'global';
+      const sq = getActiveSquad();
+      return sq ? ('squad:' + (sq.code || sq.id)) : '';
+    }
+    async function fetchChannelChat(ch) {
+      const base = getServerApiBase();
+      if (!base || !ch) return;
+      try {
+        const res = await fetch(base + '/api/chat?channel=' + encodeURIComponent(ch));
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.messages)) {
+            __serverChatCache[ch] = data.messages.map(m => ({ user: m.sender, text: m.message, isAnon: m.is_anon }));
+            renderActiveChatBox(true);
+          }
+        }
+      } catch {}
+    }
+    function renderActiveChatBox(skipFetch = false) {
       const chatBox = document.getElementById('squad-chat-messages');
-      const msgs = sq.chat || [];
-      chatBox.innerHTML = msgs.map(m => `<div><strong class="${m.isAnon ? 'text-violet-300' : 'text-indigo-300'}">${m.user}:</strong> ${m.text}</div>`).join('');
+      if (!chatBox) return;
+      const ch = getCurrentChatChannel();
+      if (!skipFetch && ch && getServerApiBase()) fetchChannelChat(ch);
+      let msgs = [];
+      if (activeChatMode === 'global') {
+        msgs = __serverChatCache['global'] || JSON.parse(localStorage.getItem('gt1_global_chat_v1') || '[]');
+      } else {
+        const sq = getActiveSquad();
+        msgs = (ch && __serverChatCache[ch] && __serverChatCache[ch].length) ? __serverChatCache[ch] : (sq ? (sq.chat || []) : []);
+      }
+      chatBox.innerHTML = msgs.length ? msgs.map(m => `
+        <div class="p-2 rounded-lg bg-slate-900/70">
+          ${m.isAnon || m.user === 'Hệ thống'
+            ? `<span class="font-bold ${m.user === 'Hệ thống' ? 'text-amber-300' : 'text-violet-300'}">${escapeHtml(m.user)}:</span>`
+            : `<button data-view-user="${escapeHtml(m.user)}" class="btn-view-user font-bold text-indigo-300 hover:underline">${escapeHtml(m.user)}:</button>`}
+          <span class="text-slate-200"> ${escapeHtml(m.text)}</span>
+        </div>
+      `).join('') : `<div class="text-slate-500 text-center py-8">${activeChatMode === 'global' ? 'Chưa có tin nhắn Toàn Server nào. Hãy gửi lời chào!' : 'Chưa có tin nhắn nhóm.'}</div>`;
+      chatBox.querySelectorAll('.btn-view-user').forEach(b => b.onclick = () => openUserProfileModal(b.dataset.viewUser));
       chatBox.scrollTop = chatBox.scrollHeight;
       renderMath(chatBox);
     }
+    window.__onServerChatMsg = (msg) => {
+      if (!msg || !msg.channel || !msg.message) return;
+      if (!__serverChatCache[msg.channel]) __serverChatCache[msg.channel] = [];
+      __serverChatCache[msg.channel].push({ user: msg.message.sender, text: msg.message.message, isAnon: msg.message.is_anon });
+      if (msg.channel === getCurrentChatChannel()) renderActiveChatBox(true);
+    };
+    document.querySelectorAll('.chat-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeChatMode = btn.dataset.cmode || 'squad';
+        document.querySelectorAll('.chat-mode-btn').forEach(b => {
+          const act = b.dataset.cmode === activeChatMode;
+          b.className = act ? 'chat-mode-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white' : 'chat-mode-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300';
+        });
+        renderActiveChatBox();
+      });
+    });
 
     document.getElementById('squad-chat-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -7682,13 +7779,36 @@
       if (!txt) return;
       const isAnon = document.getElementById('squad-chat-anon') && document.getElementById('squad-chat-anon').checked;
       const sender = isAnon ? `Ẩn danh #${Math.floor(100 + Math.random() * 899)}` : (state.profile.name || 'Bạn');
-      const sq = getActiveSquad();
-      if (!sq) { showToast('Bạn cần tham gia hoặc tạo nhóm trước khi nhắn tin.', 'warn'); return; }
-      if (!sq.chat) sq.chat = [];
-      sq.chat.push({ user: sender, text: txt, isAnon });
+      const ch = getCurrentChatChannel();
+      if (activeChatMode === 'squad' && !getActiveSquad()) {
+        showToast('Bạn cần tham gia hoặc tạo nhóm trước khi nhắn tin nhóm (hoặc chuyển sang Chat Toàn Server).', 'warn'); return;
+      }
+      const base = getServerApiBase(), token = getJwtToken();
+      if (base && token && ch) {
+        fetch(base + '/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ channel: ch, message: txt, isAnon })
+        }).then(r => r.ok ? r.json() : null).then(d => {
+          if (d && d.message) {
+            inp.value = '';
+            fetchChannelChat(ch);
+          }
+        }).catch(() => {});
+        return;
+      }
+      if (activeChatMode === 'global') {
+        const arr = JSON.parse(localStorage.getItem('gt1_global_chat_v1') || '[]');
+        arr.push({ user: sender, text: txt, isAnon });
+        localStorage.setItem('gt1_global_chat_v1', JSON.stringify(arr.slice(-80)));
+      } else {
+        const sq = getActiveSquad();
+        if (!sq.chat) sq.chat = [];
+        sq.chat.push({ user: sender, text: txt, isAnon });
+        saveState();
+      }
       inp.value = '';
-      saveState();
-      renderSquad();
+      renderActiveChatBox(true);
     });
 
     document.getElementById('join-squad-form').addEventListener('submit', (e) => {
@@ -8009,6 +8129,36 @@
       if (!fr) return;
       if (!state.directMessages) state.directMessages = {};
       if (!state.directMessages[friendId]) state.directMessages[friendId] = [];
+      const isRealFriend = !fr.isNpc && !isNpcAccount(fr.name);
+
+      const syncDMFromServer = async () => {
+        const base = getServerApiBase(), token = getJwtToken();
+        if (!base || !token || !isRealFriend) return;
+        try {
+          const res = await fetch(base + '/api/dm?with=' + encodeURIComponent(fr.name), {
+            headers: { Authorization: 'Bearer ' + token }
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.messages)) {
+              const me = (currentUser || '').toLowerCase();
+              state.directMessages[friendId] = data.messages.map(m => ({
+                sender: m.sender_username,
+                text: m.message,
+                isMe: String(m.sender_username || '').toLowerCase() === me
+              }));
+              drawDM();
+            }
+          }
+        } catch {}
+      };
+      window.__onServerDmMsg = (msg) => {
+        if (!msg) return;
+        const fLower = fr.name.toLowerCase();
+        if (String(msg.from || '').toLowerCase() === fLower || String(msg.to || '').toLowerCase() === fLower) {
+          syncDMFromServer();
+        }
+      };
 
       const drawDM = () => {
         const msgs = state.directMessages[friendId] || [];
@@ -8045,6 +8195,16 @@
           const inp = document.getElementById('dm-msg-input');
           const txt = inp.value.trim();
           if (!txt) return;
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token && isRealFriend) {
+            fetch(base + '/api/dm', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+              body: JSON.stringify({ to: fr.name, message: txt })
+            }).then(r => r.ok ? syncDMFromServer() : null).catch(() => {});
+            inp.value = '';
+            return;
+          }
           state.directMessages[friendId].push({ sender: state.profile.name || 'Bạn', text: txt, isMe: true });
           saveState();
           drawDM();
@@ -8063,6 +8223,7 @@
         };
       };
       drawDM();
+      if (isRealFriend && getServerApiBase()) syncDMFromServer();
     }
 
     function renderFriendsAndLeagues() {
@@ -8450,47 +8611,113 @@
       renderSetup();
     }
 
-    // Anonymous Q&A
-    function renderQA() {
+    // Anonymous Q&A (Synced + Emoji Reactions)
+    const QA_EMOJIS = ['👍', '❤️', '😄', '🔥'];
+    let __serverQaPosts = null;
+    async function fetchServerQA(cb) {
+      const base = getServerApiBase();
+      if (!base) { if (cb) cb(); return; }
+      try {
+        const res = await fetch(base + '/api/qa');
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.posts)) {
+            __serverQaPosts = data.posts.map(p => ({
+              id: String(p.id),
+              serverId: p.id,
+              author: p.is_anon ? (p.anon_label || 'Ẩn danh') : (p.author_username || 'Học viên'),
+              rawAuthor: p.author_username,
+              isAnon: Boolean(p.is_anon),
+              isMine: currentUser && p.author_username && p.author_username.toLowerCase() === currentUser.toLowerCase(),
+              question: p.question,
+              answers: Array.isArray(p.answers_json) ? p.answers_json : [],
+              reactions: p.reactions_json || {}
+            }));
+          }
+        }
+      } catch {}
+      if (cb) cb();
+    }
+    function renderEmojiBar(rxObj, postId, ansIdx = -1) {
+      const rx = rxObj || {};
+      const me = (currentUser || state.profile.name || 'Bạn').toLowerCase();
+      return QA_EMOJIS.map(em => {
+        const arr = Array.isArray(rx[em]) ? rx[em] : [];
+        const active = arr.some(u => String(u).toLowerCase() === me);
+        return `<button type="button" data-qaid="${postId}" data-aidx="${ansIdx}" data-emoji="${em}" class="btn-qa-react inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10px] transition ${active ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200' : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'}">${em}${arr.length ? ` <span>${arr.length}</span>` : ''}</button>`;
+      }).join('');
+    }
+    function renderQA(skipFetch = false) {
+      if (!skipFetch && getServerApiBase()) {
+        fetchServerQA(() => renderQA(true));
+      }
       const myName = state.profile.name || 'Bạn';
+      const posts = Array.isArray(__serverQaPosts) ? __serverQaPosts : state.qaPosts;
       const list = document.getElementById('qa-list');
-      list.innerHTML = state.qaPosts.map(p => {
+      list.innerHTML = posts.map(p => {
         const isAsker = !!p.isMine || p.author === myName;
         return `
         <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-700/50 space-y-2 text-xs">
           <div class="flex items-center justify-between text-[11px] text-slate-400">
-            ${p.isAnon ? `<span class="font-semibold text-violet-300">${p.author}</span>` : `<button data-view-user="${p.author}" class="btn-view-user font-semibold text-indigo-300 hover:underline">${p.author}</button>`}
-            <span>Chương 1</span>
+            ${p.isAnon ? `<span class="font-semibold text-violet-300">${escapeHtml(p.author)}</span>` : `<button data-view-user="${escapeHtml(p.author)}" class="btn-view-user font-semibold text-indigo-300 hover:underline">${escapeHtml(p.author)}</button>`}
+            <span>Giải Tích 1</span>
           </div>
-          <div class="font-medium text-slate-100">${p.question}</div>
+          <div class="font-medium text-slate-100">${escapeHtml(p.question)}</div>
           <div class="space-y-1.5 pl-2.5 border-l-2 border-slate-700">
-            ${p.answers.map((a, aIdx) => `
-              <div class="text-[11px] text-slate-300 flex flex-wrap items-center gap-1">
-                ${String(a.author).startsWith('Ẩn danh') ? `<strong class="text-violet-300">${a.author}:</strong>` : `<button data-view-user="${a.author}" class="btn-view-user font-bold text-emerald-300 hover:underline">${a.author}:</button>`}
-                <span>${a.text}</span>
-                <span class="text-amber-300">(${a.votes} 👍)</span>
-                ${a.verified
-                  ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">✓ Người hỏi đã xác nhận đúng</span>'
-                  : (isAsker
-                      ? `<button data-qaid="${p.id}" data-aidx="${aIdx}" class="btn-qa-verify px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold">✓ Xác nhận đúng</button>`
-                      : (a.isMine
-                          ? `<span class="text-[10px] text-amber-300 italic">(Chờ người hỏi xác nhận...)</span>${isAdminUser(currentUser) ? `<button data-qaid="${p.id}" data-aidx="${aIdx}" class="btn-qa-verify px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">Giả lập xác nhận</button>` : ''}`
-                          : ''))}
+            ${(p.answers || []).map((a, aIdx) => `
+              <div class="text-[11px] text-slate-300 space-y-1">
+                <div class="flex flex-wrap items-center gap-1">
+                  ${String(a.author).startsWith('Ẩn danh') ? `<strong class="text-violet-300">${escapeHtml(a.author)}:</strong>` : `<button data-view-user="${escapeHtml(a.author)}" class="btn-view-user font-bold text-emerald-300 hover:underline">${escapeHtml(a.author)}:</button>`}
+                  <span>${escapeHtml(a.text)}</span>
+                  ${a.verified
+                    ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">✓ Đã xác nhận đúng</span>'
+                    : (isAsker
+                        ? `<button data-qaid="${p.id}" data-aidx="${aIdx}" class="btn-qa-verify px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold">✓ Xác nhận đúng</button>`
+                        : '')}
+                </div>
+                <div class="flex flex-wrap gap-1">${renderEmojiBar(a.reactions, p.id, aIdx)}</div>
               </div>
             `).join('')}
           </div>
-          <div class="flex gap-2 pt-1">
-            <button data-qaid="${p.id}" class="btn-qa-reply px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px]">Trả lời</button>
-            <button data-qaid="${p.id}" class="btn-qa-vote px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px]">Vote hay</button>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex flex-wrap gap-1">${renderEmojiBar(p.reactions, p.id, -1)}</div>
+            <button data-qaid="${p.id}" class="btn-qa-reply px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold">💬 Trả lời</button>
           </div>
         </div>
       `;
       }).join('');
 
+      list.querySelectorAll('.btn-qa-react').forEach(btn => {
+        btn.onclick = () => {
+          const pid = btn.dataset.qaid;
+          const aIdx = Number(btn.dataset.aidx);
+          const emoji = btn.dataset.emoji;
+          const base = getServerApiBase(), token = getJwtToken();
+          if (base && token && /^\d+$/.test(pid)) {
+            fetch(base + '/api/qa/' + pid + '/react', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+              body: JSON.stringify({ emoji, ansIdx: aIdx >= 0 ? aIdx : undefined })
+            }).then(() => fetchServerQA(() => renderQA(true))).catch(() => {});
+            return;
+          }
+          const post = posts.find(x => String(x.id) === String(pid));
+          if (!post) return;
+          const me = currentUser || myName;
+          const targetObj = aIdx >= 0 ? (post.answers[aIdx].reactions = post.answers[aIdx].reactions || {}) : (post.reactions = post.reactions || {});
+          const arr = Array.isArray(targetObj[emoji]) ? targetObj[emoji] : [];
+          const i = arr.indexOf(me);
+          if (i >= 0) arr.splice(i, 1); else arr.push(me);
+          targetObj[emoji] = arr;
+          saveState();
+          renderQA(true);
+        };
+      });
+
       list.querySelectorAll('.btn-view-user').forEach(b => b.onclick = () => openUserProfileModal(b.dataset.viewUser));
       list.querySelectorAll('.btn-qa-verify').forEach(btn => {
         btn.onclick = () => {
-          const post = state.qaPosts.find(x => x.id === btn.dataset.qaid);
+          const post = (Array.isArray(__serverQaPosts) ? __serverQaPosts : state.qaPosts).find(x => String(x.id) === String(btn.dataset.qaid));
           const ans = post && post.answers[Number(btn.dataset.aidx)];
           if (!ans || ans.verified) return;
           ans.verified = true;
@@ -8505,7 +8732,7 @@
       });
       list.querySelectorAll('.btn-qa-reply').forEach(btn => {
         btn.addEventListener('click', () => {
-          const post = state.qaPosts.find(x => x.id === btn.dataset.qaid);
+          const post = (Array.isArray(__serverQaPosts) ? __serverQaPosts : state.qaPosts).find(x => String(x.id) === String(btn.dataset.qaid));
           openModal(`
             <div class="space-y-3">
               <h3 class="font-bold text-sm">Trả lời câu hỏi</h3>
@@ -8521,11 +8748,20 @@
           document.getElementById('btn-send-reply').onclick = () => {
             const val = document.getElementById('qa-reply-text').value.trim();
             if (!val) return;
-            const ansObj = { author: state.profile.name || 'Bạn', text: val, votes: 0, verified: false, isMine: true };
+            const base = getServerApiBase(), token = getJwtToken();
+            if (base && token && /^\d+$/.test(String(post.id))) {
+              fetch(base + '/api/qa/' + post.id + '/answer', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                body: JSON.stringify({ text: val })
+              }).then(() => { closeModal(); fetchServerQA(() => renderQA(true)); }).catch(() => {});
+              return;
+            }
+            const ansObj = { author: state.profile.name || 'Bạn', text: val, votes: 0, verified: false, isMine: true, reactions: {} };
             post.answers.push(ansObj);
             saveState();
             closeModal();
-            renderQA();
+            renderQA(true);
             showToast('Đã gửi câu trả lời! Chờ người hỏi xác nhận đúng để nhận +20 XP & +10 Coins.', 'info');
             // If asked by an NPC, NPC reviews after 3.5s when answer has substance
             if (!post.isMine && isNpcAccount(post.author) && val.length >= 8) {
@@ -8544,7 +8780,7 @@
 
       list.querySelectorAll('.btn-qa-vote').forEach(btn => {
         btn.addEventListener('click', () => {
-          const post = state.qaPosts.find(x => x.id === btn.dataset.qaid);
+          const post = (Array.isArray(__serverQaPosts) ? __serverQaPosts : state.qaPosts).find(x => String(x.id) === String(btn.dataset.qaid));
           if (post && post.answers[0] && !post.voted) {
             post.answers[0].votes++;
             post.voted = true;
@@ -8558,21 +8794,38 @@
     }
     document.getElementById('qa-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const txt = document.getElementById('qa-input').value.trim();
+      const inp = document.getElementById('qa-input');
+      const txt = inp.value.trim();
       if (!txt) return;
       const isAnon = document.getElementById('qa-anon-toggle').checked;
+      const anonLbl = `Ẩn danh #${Math.floor(100 + Math.random() * 899)}`;
+      const base = getServerApiBase(), token = getJwtToken();
+      if (base && token) {
+        fetch(base + '/api/qa', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ question: txt, isAnon, anonLabel: anonLbl })
+        }).then(r => r.ok ? r.json() : null).then(d => {
+          if (d && d.post) {
+            inp.value = '';
+            fetchServerQA(() => renderQA(true));
+            showToast('Đã đăng câu hỏi lên bảng Hỏi đáp!', 'success');
+          }
+        }).catch(() => {});
+        return;
+      }
       state.qaPosts.unshift({
         id: 'qa_' + Date.now(),
-        author: isAnon ? `Ẩn danh #${Math.floor(100 + Math.random() * 899)}` : (state.profile.name || 'Bạn'),
+        author: isAnon ? anonLbl : (state.profile.name || 'Bạn'),
         isAnon,
         isMine: true,
         question: txt,
         answers: [],
-        voted: false
+        reactions: {}
       });
-      document.getElementById('qa-input').value = '';
+      inp.value = '';
       saveState();
-      renderQA();
+      renderQA(true);
       showToast('Đã đăng câu hỏi lên bảng Hỏi đáp!', 'success');
     });
 
@@ -9793,6 +10046,10 @@
             if (msg.type === 'online_count') {
               const el = document.getElementById('comm-online-count');
               if (el) el.textContent = String(msg.count);
+            } else if (msg.type === 'chat_msg') {
+              if (typeof window.__onServerChatMsg === 'function') window.__onServerChatMsg(msg);
+            } else if (msg.type === 'dm_msg') {
+              if (typeof window.__onServerDmMsg === 'function') window.__onServerDmMsg(msg);
             }
           } catch {}
         };

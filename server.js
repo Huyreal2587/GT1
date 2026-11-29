@@ -320,6 +320,169 @@ app.delete('/api/feedbacks/:id', authMiddleware, async (req, res) => {
   }
 });
 
+// 2d. Synced Q&A with Emoji Reactions
+app.get('/api/qa', async (_req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT q.id, u.username AS author_username, q.is_anon, q.anon_label, q.question, q.answers_json, q.reactions_json, q.created_at
+       FROM qa_posts q LEFT JOIN users u ON u.id = q.author_id
+       ORDER BY q.id DESC LIMIT 100`
+    );
+    res.json({ posts: rows });
+  } catch {
+    res.status(500).json({ error: 'Lỗi tải Hỏi đáp.' });
+  }
+});
+
+app.post('/api/qa', authMiddleware, async (req, res) => {
+  try {
+    const { question, isAnon, anonLabel } = req.body || {};
+    const q = String(question || '').trim().slice(0, 1000);
+    if (!q) return res.status(400).json({ error: 'Nội dung câu hỏi trống.' });
+    const { rows } = await pool.query(
+      `INSERT INTO qa_posts (author_id, is_anon, anon_label, question, answers_json, reactions_json)
+       VALUES ($1, $2, $3, $4, '[]'::jsonb, '{}'::jsonb)
+       RETURNING id, is_anon, anon_label, question, answers_json, reactions_json, created_at`,
+      [req.user.id, Boolean(isAnon), isAnon ? String(anonLabel || 'Ẩn danh') : req.user.username, q]
+    );
+    res.json({ post: { ...rows[0], author_username: req.user.username } });
+  } catch {
+    res.status(500).json({ error: 'Không thể đăng câu hỏi.' });
+  }
+});
+
+app.post('/api/qa/:id/answer', authMiddleware, async (req, res) => {
+  try {
+    const text = String((req.body && req.body.text) || '').trim().slice(0, 1000);
+    if (!text) return res.status(400).json({ error: 'Nội dung trả lời trống.' });
+    const pid = Number(req.params.id);
+    const { rows } = await pool.query('SELECT answers_json FROM qa_posts WHERE id = $1', [pid]);
+    if (!rows[0]) return res.status(404).json({ error: 'Không tìm thấy bài.' });
+    const ans = Array.isArray(rows[0].answers_json) ? rows[0].answers_json : [];
+    ans.push({ author: req.user.username, text, votes: 0, verified: false, reactions: {} });
+    await pool.query('UPDATE qa_posts SET answers_json = $1 WHERE id = $2', [JSON.stringify(ans), pid]);
+    res.json({ ok: true, answers: ans });
+  } catch {
+    res.status(500).json({ error: 'Không thể gửi trả lời.' });
+  }
+});
+
+app.post('/api/qa/:id/react', authMiddleware, async (req, res) => {
+  try {
+    const pid = Number(req.params.id);
+    const { emoji, ansIdx } = req.body || {};
+    const allowed = ['👍', '❤️', '😄', '🔥'];
+    if (!allowed.includes(emoji)) return res.status(400).json({ error: 'Emoji không hợp lệ.' });
+    const { rows } = await pool.query('SELECT reactions_json, answers_json FROM qa_posts WHERE id = $1', [pid]);
+    if (!rows[0]) return res.status(404).json({ error: 'Không tìm thấy bài.' });
+    const uname = req.user.username;
+    if (typeof ansIdx === 'number' && ansIdx >= 0) {
+      const ans = Array.isArray(rows[0].answers_json) ? rows[0].answers_json : [];
+      if (!ans[ansIdx]) return res.status(404).json({ error: 'Không tìm thấy bình luận.' });
+      ans[ansIdx].reactions = ans[ansIdx].reactions || {};
+      const list = Array.isArray(ans[ansIdx].reactions[emoji]) ? ans[ansIdx].reactions[emoji] : [];
+      const idx = list.indexOf(uname);
+      if (idx >= 0) list.splice(idx, 1); else list.push(uname);
+      ans[ansIdx].reactions[emoji] = list;
+      await pool.query('UPDATE qa_posts SET answers_json = $1 WHERE id = $2', [JSON.stringify(ans), pid]);
+    } else {
+      const rx = rows[0].reactions_json || {};
+      const list = Array.isArray(rx[emoji]) ? rx[emoji] : [];
+      const idx = list.indexOf(uname);
+      if (idx >= 0) list.splice(idx, 1); else list.push(uname);
+      rx[emoji] = list;
+      await pool.query('UPDATE qa_posts SET reactions_json = $1 WHERE id = $2', [JSON.stringify(rx), pid]);
+    }
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Lỗi thả cảm xúc.' });
+  }
+});
+
+// 2e. Synced Chat (Global Server + Squad Channels)
+app.get('/api/chat', async (req, res) => {
+  try {
+    const ch = String(req.query.channel || 'global').slice(0, 64);
+    const { rows } = await pool.query(
+      'SELECT id, channel, sender, is_anon, message, reactions_json, created_at FROM chat_messages WHERE channel = $1 ORDER BY id DESC LIMIT 80',
+      [ch]
+    );
+    res.json({ messages: rows.reverse() });
+  } catch {
+    res.status(500).json({ error: 'Lỗi tải tin nhắn.' });
+  }
+});
+
+app.post('/api/chat', authMiddleware, async (req, res) => {
+  try {
+    const ch = String((req.body && req.body.channel) || 'global').slice(0, 64);
+    const isAnon = Boolean(req.body && req.body.isAnon);
+    const msg = String((req.body && req.body.message) || '').trim().slice(0, 800);
+    if (!msg) return res.status(400).json({ error: 'Tin nhắn trống.' });
+    const sender = isAnon ? `Ẩn danh #${(req.user.id * 73) % 899 + 100}` : req.user.username;
+    const { rows } = await pool.query(
+      'INSERT INTO chat_messages (channel, sender, is_anon, message) VALUES ($1, $2, $3, $4) RETURNING *',
+      [ch, sender, isAnon, msg]
+    );
+    const payload = JSON.stringify({ type: 'chat_msg', channel: ch, message: rows[0] });
+    wss.clients.forEach(c => { if (c.readyState === 1) c.send(payload); });
+    res.json({ message: rows[0] });
+  } catch {
+    res.status(500).json({ error: 'Không thể gửi tin nhắn.' });
+  }
+});
+
+// 2f. Synced Direct Messages (1-1 between Real Users)
+app.get('/api/dm', authMiddleware, async (req, res) => {
+  try {
+    const other = String(req.query.with || '').trim();
+    if (!other) return res.json({ messages: [] });
+    const me = req.user.username;
+    const { rows } = await pool.query(
+      `SELECT id, sender_username, receiver_username, message, created_at FROM direct_messages
+       WHERE (LOWER(sender_username) = LOWER($1) AND LOWER(receiver_username) = LOWER($2))
+          OR (LOWER(sender_username) = LOWER($2) AND LOWER(receiver_username) = LOWER($1))
+       ORDER BY id DESC LIMIT 80`,
+      [me, other]
+    );
+    res.json({ messages: rows.reverse() });
+  } catch {
+    res.status(500).json({ error: 'Lỗi tải tin nhắn riêng.' });
+  }
+});
+
+app.post('/api/dm', authMiddleware, async (req, res) => {
+  try {
+    const to = String((req.body && req.body.to) || '').trim();
+    const message = String((req.body && req.body.message) || '').trim().slice(0, 800);
+    if (!to || !message) return res.status(400).json({ error: 'Thiếu người nhận hoặc nội dung.' });
+    const { rows } = await pool.query(
+      'INSERT INTO direct_messages (sender_username, receiver_username, message) VALUES ($1, $2, $3) RETURNING *',
+      [req.user.username, to, message]
+    );
+    const payload = JSON.stringify({ type: 'dm_msg', from: req.user.username, to, message: rows[0] });
+    wss.clients.forEach(c => { if (c.readyState === 1) c.send(payload); });
+    res.json({ message: rows[0] });
+  } catch {
+    res.status(500).json({ error: 'Không thể gửi tin nhắn riêng.' });
+  }
+});
+
+// 2g. Full Synced Leaderboard Data (All chapters & topics)
+app.get('/api/leaderboard/all', async (_req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT u.id, u.username, u.display_name, u.xp, u.duel_wins, us.state_json
+       FROM users u LEFT JOIN user_states us ON us.user_id = u.id
+       WHERE u.banned = FALSE AND u.role <> 'npc'
+       ORDER BY u.xp DESC LIMIT 100`
+    );
+    res.json({ users: rows });
+  } catch {
+    res.status(500).json({ error: 'Lỗi tải bảng xếp hạng.' });
+  }
+});
+
 // 3. Cached Leaderboard (Top 50 real accounts)
 app.get('/api/leaderboard', async (req, res) => {
   try {
@@ -404,6 +567,29 @@ async function initSchema() {
       const sql = fs.readFileSync(sqlPath, 'utf8');
       await pool.query(sql);
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS banned BOOLEAN NOT NULL DEFAULT FALSE');
+      await pool.query('ALTER TABLE qa_posts ADD COLUMN IF NOT EXISTS reactions_json JSONB NOT NULL DEFAULT \'{}\'::jsonb');
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS chat_messages (
+          id BIGSERIAL PRIMARY KEY,
+          channel VARCHAR(64) NOT NULL,
+          sender VARCHAR(64) NOT NULL,
+          is_anon BOOLEAN NOT NULL DEFAULT FALSE,
+          message TEXT NOT NULL,
+          reactions_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      await pool.query('CREATE INDEX IF NOT EXISTS idx_chat_channel_id ON chat_messages (channel, id DESC)');
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS direct_messages (
+          id BIGSERIAL PRIMARY KEY,
+          sender_username VARCHAR(64) NOT NULL,
+          receiver_username VARCHAR(64) NOT NULL,
+          message TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      await pool.query('CREATE INDEX IF NOT EXISTS idx_dm_pair ON direct_messages (sender_username, receiver_username, id DESC)');
       await pool.query(`
         CREATE TABLE IF NOT EXISTS feedbacks (
           id BIGSERIAL PRIMARY KEY,

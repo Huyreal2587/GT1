@@ -994,6 +994,27 @@
   </div>
 
   <!-- TOAST CONTAINER -->
+    <!-- LEVEL UP FULLSCREEN CELEBRATION -->
+  <div id="levelup-overlay" class="fixed inset-0 z-[75] hidden items-center justify-center bg-slate-950/90 backdrop-blur-md p-4">
+    <div id="levelup-card" class="relative max-w-md w-full rounded-3xl p-7 text-center space-y-4 border border-amber-400/60 bg-gradient-to-b from-indigo-950/95 via-slate-900/95 to-amber-950/80 shadow-[0_0_70px_rgba(251,191,36,0.35)] transform transition-all duration-500 scale-90 opacity-0">
+      <div class="relative w-24 h-24 mx-auto flex items-center justify-center">
+        <div class="absolute inset-0 rounded-full bg-gradient-to-tr from-amber-400 via-fuchsia-500 to-indigo-500 opacity-35 animate-spin" style="animation-duration:6s;"></div>
+        <div class="relative w-20 h-20 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-3xl font-black text-slate-950 shadow-xl shadow-amber-500/40 animate-bounce">★</div>
+      </div>
+      <div class="space-y-1">
+        <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-300">Thăng Cấp Thành Công</div>
+        <h2 class="text-3xl sm:text-4xl font-black bg-gradient-to-r from-amber-200 via-yellow-400 to-rose-300 bg-clip-text text-transparent">LEVEL UP!</h2>
+      </div>
+      <div class="flex items-center justify-center gap-3 text-xl font-extrabold">
+        <span id="lvlup-old" class="px-3 py-1 rounded-xl bg-slate-800/90 text-slate-300 border border-slate-700">Lv.1</span>
+        <span class="text-amber-400 animate-pulse">➜</span>
+        <span id="lvlup-new" class="px-4 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-lg shadow-amber-500/30">Lv.2</span>
+      </div>
+      <p id="lvlup-desc" class="text-xs text-slate-300"></p>
+      <button id="btn-close-lvlup" type="button" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:opacity-95 text-white text-xs font-extrabold shadow-lg">Tiếp tục chinh phục ✨</button>
+    </div>
+  </div>
+
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2 max-w-xs w-full pointer-events-none"></div>
 
   <script>
@@ -2181,12 +2202,94 @@
       if (e.target.id === 'modal-container') closeModal();
     });
 
+    function getLevelInfo(totalXp = 0) {
+      let xp = Math.max(0, Math.floor(Number(totalXp) || 0));
+      let level = 1;
+      let needed = 150;
+      let spent = 0;
+      while (xp >= spent + needed && level < 99) {
+        spent += needed;
+        level++;
+        needed = Math.round(150 * Math.pow(1.38, level - 1));
+      }
+      const xpInLevel = xp - spent;
+      const pct = Math.min(100, Math.round((xpInLevel / needed) * 100));
+      return { level, xpInLevel, xpNeededForNext: needed, pct };
+    }
+
+    function playLevelUpSound() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        const ctx = new AC();
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -14;
+        comp.ratio.value = 8;
+        const master = ctx.createGain();
+        master.gain.value = 0.4;
+        master.connect(comp);
+        comp.connect(ctx.destination);
+
+        const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+        const t0 = ctx.currentTime + 0.02;
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, t0 + idx * 0.085);
+          g.gain.setValueAtTime(0.001, t0 + idx * 0.085);
+          g.gain.exponentialRampToValueAtTime(0.28, t0 + idx * 0.085 + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + idx * 0.085 + (idx === notes.length - 1 ? 0.85 : 0.28));
+          osc.connect(g);
+          g.connect(master);
+          osc.start(t0 + idx * 0.085);
+          osc.stop(t0 + idx * 0.085 + 0.9);
+        });
+        setTimeout(() => { try { ctx.close(); } catch {} }, 1800);
+      } catch {}
+    }
+
+    function triggerLevelUpCelebration(oldLv, newLv) {
+      const ov = document.getElementById('levelup-overlay');
+      const card = document.getElementById('levelup-card');
+      if (!ov || !card) return;
+      const info = getLevelInfo(state.xp);
+      document.getElementById('lvlup-old').textContent = `Lv.${oldLv}`;
+      document.getElementById('lvlup-new').textContent = `Lv.${newLv}`;
+      document.getElementById('lvlup-desc').textContent = `Cần ${info.xpNeededForNext.toLocaleString('vi-VN')} XP để đạt Lv.${newLv + 1} (còn ${(info.xpNeededForNext - info.xpInLevel).toLocaleString('vi-VN')} XP).`;
+      ov.classList.remove('hidden');
+      ov.classList.add('flex');
+      requestAnimationFrame(() => {
+        card.classList.remove('scale-90', 'opacity-0');
+        card.classList.add('scale-100', 'opacity-100');
+      });
+      playLevelUpSound();
+      if (typeof confetti === 'function') {
+        try {
+          confetti({ particleCount: 95, spread: 85, origin: { y: 0.55 } });
+          setTimeout(() => confetti({ particleCount: 60, angle: 60, spread: 60, origin: { x: 0.1 } }), 250);
+          setTimeout(() => confetti({ particleCount: 60, angle: 120, spread: 60, origin: { x: 0.9 } }), 400);
+        } catch {}
+      }
+      const closeLvl = () => {
+        card.classList.add('scale-90', 'opacity-0');
+        card.classList.remove('scale-100', 'opacity-100');
+        setTimeout(() => { ov.classList.add('hidden'); ov.classList.remove('flex'); }, 220);
+      };
+      document.getElementById('btn-close-lvlup').onclick = closeLvl;
+      ov.onclick = (e) => { if (e.target === ov) closeLvl(); };
+    }
+
     function addRewards(xp, coins, reason) {
+      const prevLv = getLevelInfo(state.xp).level;
       state.xp += xp;
       state.coins += coins;
+      const newLv = getLevelInfo(state.xp).level;
       saveState();
       updateHUD();
       if (reason) showToast(`${reason} (+${xp} XP, +${coins} Coins)`, 'success');
+      if (newLv > prevLv) triggerLevelUpCelebration(prevLv, newLv);
     }
 
     function updateHUD() {
@@ -2203,11 +2306,14 @@
       const sbName = document.getElementById('sidebar-profile-name');
       if (sbName) sbName.textContent = prof.name || 'Sinh viên HUST';
       const sbGen = document.getElementById('sidebar-chibi-gender');
-      if (sbGen) sbGen.textContent = `Chibi ${prof.gender === 'female' ? 'Nữ' : 'Nam'} • Lv.${Math.floor(state.xp / 150) + 1}`;
+      const __lvInfo = getLevelInfo(state.xp);
+      if (sbGen) sbGen.textContent = `Chibi ${prof.gender === 'female' ? 'Nữ' : 'Nam'} • Lv.${__lvInfo.level} (${__lvInfo.xpInLevel}/${__lvInfo.xpNeededForNext} XP)`;
       const sbChibi = document.getElementById('sidebar-chibi-preview');
       if (sbChibi) sbChibi.innerHTML = renderChibiSVG(prof.gender, prof.chibi, 60);
-      const level = Math.floor(state.xp / 150) + 1;
-      document.getElementById('hud-level').textContent = level;
+      const level = __lvInfo.level;
+      const hudLvEl = document.getElementById('hud-level');
+      hudLvEl.textContent = level;
+      if (hudLvEl.parentElement) hudLvEl.parentElement.title = `Tiến độ cấp: ${__lvInfo.xpInLevel}/${__lvInfo.xpNeededForNext} XP (${__lvInfo.pct}%)`;
       document.getElementById('hud-xp').textContent = state.xp;
       document.getElementById('hud-coins').textContent = isAdminUser(currentUser) ? '∞' : state.coins;
       document.getElementById('hud-streak').textContent = state.streak;
@@ -2569,7 +2675,7 @@
         gender,
         presetAvatar: av.id,
         xp,
-        level: Math.floor(xp / 200) + 1,
+        level: getLevelInfo(xp).level,
         streak,
         examScore,
         duelWins,
@@ -2641,7 +2747,7 @@
           avatarType: p.avatarType || 'preset',
           customAvatarDataUrl: p.customAvatarDataUrl || '',
           xp: foundState.xp || 0,
-          level: Math.floor((foundState.xp || 0) / 200) + 1,
+          level: getLevelInfo(foundState.xp || 0).level,
           streak: foundState.streak || 0,
           examScore,
           duelWins: foundState.duelWins || 0,
@@ -4611,7 +4717,7 @@
           <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-700/50 space-y-2.5">
             <div class="text-xs font-bold text-emerald-300 flex items-center justify-between">
               <span>Thành tích & Huy hiệu cá nhân</span>
-              <span class="text-[11px] text-slate-400">Lv.${Math.floor(state.xp / 200) + 1} • ${state.xp} XP</span>
+              <span class="text-[11px] text-slate-400">Lv.${getLevelInfo(state.xp).level} • ${state.xp} XP</span>
             </div>
             <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center text-[11px]">
               <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800"><div class="text-slate-400">Streak</div><div class="font-bold text-orange-300">${state.streak} 🔥</div></div>

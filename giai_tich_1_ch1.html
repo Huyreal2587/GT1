@@ -1746,6 +1746,7 @@
           localStorage.removeItem(SESSION_KEY);
         }
       } catch (e) {}
+      if (typeof connectRealtimeWS === 'function') connectRealtimeWS();
       if (typeof pulseOnlineHeartbeat === 'function') pulseOnlineHeartbeat();
     }
     function getUserStorageKey(u) {
@@ -1827,6 +1828,7 @@
     function saveState() {
       if (isAdminUser(currentUser)) state.coins = 999999;
       try { localStorage.setItem(getUserStorageKey(currentUser), JSON.stringify(state)); } catch (e) {}
+      if (typeof scheduleServerStateSync === 'function') scheduleServerStateSync();
     }
 
     // =========================================================================
@@ -4516,6 +4518,16 @@
 
       document.getElementById('btn-logout').onclick = () => {
         const exitingUser = currentUser;
+        const base = getServerApiBase(), token = getJwtToken();
+        if (base && token && exitingUser && isGuestUser(exitingUser)) {
+          fetch(base + '/api/auth/guest-logout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+            body: JSON.stringify({ token })
+          }).catch(() => {});
+        }
+        if (__wsConn) { try { __wsConn.close(); } catch {} __wsConn = null; }
+        setJwtToken(null);
         disposeChibi3D();
         closeModal();
         setCurrentUser(null);
@@ -4749,12 +4761,22 @@
         return fresh;
       };
 
-      const saveUserStateObj = (uname, st) => {
+      const saveUserStateObj = (uname, st, serverId = null) => {
         if (uname.toLowerCase() === (currentUser || '').toLowerCase()) {
           Object.assign(state, st);
           saveState(); updateHUD(); renderShop();
         } else {
           try { localStorage.setItem(getUserStorageKey(uname), JSON.stringify(st)); } catch {}
+        }
+        const base = getServerApiBase();
+        const token = getJwtToken();
+        const sid = serverId || (__serverAdminAccounts || []).find(x => String(x.username).toLowerCase() === uname.toLowerCase())?.id;
+        if (base && token && sid) {
+          fetch(base + '/api/admin/resources', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+            body: JSON.stringify({ userId: sid, coins: st.coins, xp: st.xp, stateJson: st })
+          }).then(() => syncAdminFromServer()).catch(() => {});
         }
       };
 
@@ -4763,13 +4785,37 @@
         const onlineMap = getOnlineMap();
         const nowTs = Date.now();
 
-        const entries = Object.entries(accs).map(([key, acc]) => {
+        const mergedMap = { ...accs };
+        const serverOnlineByKey = {};
+        const serverIdByKey = {};
+        const serverStateByKey = {};
+        if (Array.isArray(__serverAdminAccounts)) {
+          __serverAdminAccounts.forEach(sa => {
+            const k = String(sa.username || '').toLowerCase();
+            if (!k) return;
+            mergedMap[k] = {
+              username: sa.username,
+              isNpc: false,
+              isGuest: sa.role === 'guest' || /^guest\d{4}$/i.test(sa.username),
+              banned: Boolean(sa.banned),
+              serverId: sa.id
+            };
+            serverOnlineByKey[k] = Boolean(sa.online);
+            serverIdByKey[k] = sa.id;
+            const st = { ...structuredClone(DEFAULT_STATE), ...(sa.state_json || {}) };
+            st.xp = Number(sa.xp ?? st.xp ?? 0);
+            st.coins = Number(sa.coins ?? st.coins ?? 150);
+            st.profile = { ...(st.profile || {}), name: sa.display_name || sa.username };
+            serverStateByKey[k] = st;
+          });
+        }
+        const entries = Object.entries(mergedMap).map(([key, acc]) => {
           const isNpc = !!acc.isNpc || isNpcAccount(acc.username);
           const isAdm = isAdminUser(acc.username);
           const isGuest = !!acc.isGuest || /^guest\d{4}$/i.test(acc.username);
-          const isOnline = isNpc ? true : (onlineMap[key] && (nowTs - onlineMap[key] <= 30000));
-          const uState = loadUserStateObj(acc.username);
-          return { key, acc, isNpc, isAdm, isGuest, isOnline, uState };
+          const isOnline = isNpc ? true : (key in serverOnlineByKey ? serverOnlineByKey[key] : Boolean(onlineMap[key] && (nowTs - onlineMap[key] <= 30000)));
+          const uState = serverStateByKey[key] || loadUserStateObj(acc.username);
+          return { key, acc, serverId: serverIdByKey[key] || acc.serverId || null, isNpc, isAdm, isGuest, isOnline, uState };
         }).filter(item => {
           if (searchQ && !item.acc.username.toLowerCase().includes(searchQ.toLowerCase()) && !(item.uState.profile?.name || '').toLowerCase().includes(searchQ.toLowerCase())) return false;
           if (filterType === 'real' && (item.isNpc || item.isGuest)) return false;
@@ -4948,13 +4994,30 @@
           document.getElementById('btn-adm-back').onclick = () => { selectedKey = null; renderAdminUI(); };
           const banBtn = document.getElementById('btn-adm-ban');
           if (banBtn) banBtn.onclick = () => {
+            const nextBanned = !detailEntry.acc.banned;
             const a = getAccounts();
-            if (a[detailEntry.key]) { a[detailEntry.key].banned = !a[detailEntry.key].banned; saveAccounts(a); }
-            renderAdminUI();
-            showToast(a[detailEntry.key]?.banned ? `Đã cấm tài khoản ${detailEntry.acc.username}!` : `Đã bỏ cấm ${detailEntry.acc.username}!`, 'warn');
+            if (a[detailEntry.key]) { a[detailEntry.key].banned = nextBanned; saveAccounts(a); }
+            const base = getServerApiBase(), token = getJwtToken();
+            if (base && token && detailEntry.serverId) {
+              fetch(base + '/api/admin/ban', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                body: JSON.stringify({ userId: detailEntry.serverId, banned: nextBanned })
+              }).then(() => syncAdminFromServer(renderAdminUI)).catch(() => renderAdminUI());
+            } else {
+              renderAdminUI();
+            }
+            showToast(nextBanned ? `Đã cấm tài khoản ${detailEntry.acc.username}!` : `Đã bỏ cấm ${detailEntry.acc.username}!`, 'warn');
           };
           const delBtn = document.getElementById('btn-adm-del');
           if (delBtn) delBtn.onclick = () => {
+            const base = getServerApiBase(), token = getJwtToken();
+            if (base && token && detailEntry.serverId) {
+              fetch(base + '/api/admin/accounts/' + detailEntry.serverId, {
+                method: 'DELETE',
+                headers: { Authorization: 'Bearer ' + token }
+              }).then(() => syncAdminFromServer()).catch(() => {});
+            }
             const a = getAccounts();
             if (detailEntry.key === 'ducmanh') { try { localStorage.setItem('gt1_deleted_ducmanh', '1'); } catch {} }
             delete a[detailEntry.key];
@@ -5029,15 +5092,32 @@
           document.getElementById('adm-filter-acc').onchange = (e) => { filterType = e.target.value; renderAdminUI(); };
           document.querySelectorAll('.btn-adm-inspect').forEach(b => b.onclick = () => { selectedKey = b.dataset.admInspect; renderAdminUI(); });
           document.querySelectorAll('.btn-adm-qban').forEach(b => b.onclick = () => {
-            const a = getAccounts();
             const k = b.dataset.admQban;
-            if (a[k]) { a[k].banned = !a[k].banned; saveAccounts(a); }
-            renderAdminUI();
+            const entry = entries.find(x => x.key === k);
+            const nextBanned = !(entry && entry.acc.banned);
+            const a = getAccounts();
+            if (a[k]) { a[k].banned = nextBanned; saveAccounts(a); }
+            const base = getServerApiBase(), token = getJwtToken();
+            if (base && token && entry && entry.serverId) {
+              fetch(base + '/api/admin/ban', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                body: JSON.stringify({ userId: entry.serverId, banned: nextBanned })
+              }).then(() => syncAdminFromServer(renderAdminUI)).catch(() => renderAdminUI());
+            } else renderAdminUI();
           });
           document.querySelectorAll('.btn-adm-qdel').forEach(b => b.onclick = () => {
-            const a = getAccounts();
             const k = b.dataset.admQdel;
-            const uname = a[k]?.username;
+            const entry = entries.find(x => x.key === k);
+            const base = getServerApiBase(), token = getJwtToken();
+            if (base && token && entry && entry.serverId) {
+              fetch(base + '/api/admin/accounts/' + entry.serverId, {
+                method: 'DELETE',
+                headers: { Authorization: 'Bearer ' + token }
+              }).then(() => syncAdminFromServer(renderAdminUI)).catch(() => {});
+            }
+            const a = getAccounts();
+            const uname = a[k]?.username || (entry && entry.acc.username);
             if (k === 'ducmanh') { try { localStorage.setItem('gt1_deleted_ducmanh', '1'); } catch {} }
             delete a[k];
             saveAccounts(a);
@@ -5057,7 +5137,7 @@
     }
 
     const btnAdmMgr = document.getElementById('btn-admin-manager');
-    if (btnAdmMgr) btnAdmMgr.addEventListener('click', () => openAdminManagerModal(null));
+    if (btnAdmMgr) btnAdmMgr.addEventListener('click', () => { if (getServerApiBase()) syncAdminFromServer(() => openAdminManagerModal(null)); else openAdminManagerModal(null); });
     document.getElementById('btn-open-profile').addEventListener('click', openProfileModal);
     document.getElementById('btn-sidebar-customize').addEventListener('click', openProfileModal);
 
@@ -9168,6 +9248,36 @@
           err.classList.remove('hidden'); return;
         }
 
+        const base = getServerApiBase();
+        if (base) {
+          fetch(base + '/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: u, password: p })
+          }).then(async res => {
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              err.textContent = data.error || 'Không thể đăng ký trên server.';
+              err.classList.remove('hidden');
+              return;
+            }
+            setJwtToken(data.token);
+            accs[u.toLowerCase()] = { username: data.user.username, password: p };
+            saveAccounts(accs);
+            setCurrentUser(data.user.username);
+            state = loadState();
+            state.profile.name = data.user.username;
+            saveState();
+            connectRealtimeWS();
+            hideAuthOverlay();
+            refreshAllUI();
+            showToast(`Chào mừng ${data.user.username} gia nhập CalcQuest MI1111!`, 'success');
+          }).catch(() => {
+            err.textContent = 'Không kết nối được tới server!';
+            err.classList.remove('hidden');
+          });
+          return;
+        }
         accs[u.toLowerCase()] = { username: u, password: p };
         saveAccounts(accs);
         setCurrentUser(u);
@@ -9185,6 +9295,45 @@
         err.classList.add('hidden');
         const u = document.getElementById('login-username').value.trim();
         const p = document.getElementById('login-password').value;
+        const base = getServerApiBase();
+        if (base) {
+          fetch(base + '/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: u, password: p })
+          }).then(async res => {
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              err.textContent = data.error || 'Sai tên tài khoản hoặc mật khẩu!';
+              err.classList.remove('hidden');
+              return;
+            }
+            setJwtToken(data.token);
+            const accs = getAccounts();
+            accs[data.user.username.toLowerCase()] = { username: data.user.username, password: p };
+            saveAccounts(accs);
+            setCurrentUser(data.user.username);
+            try {
+              const stRes = await fetch(base + '/api/state', { headers: { Authorization: 'Bearer ' + data.token } });
+              if (stRes.ok) {
+                const stData = await stRes.json();
+                state = { ...structuredClone(DEFAULT_STATE), ...(stData.state || {}) };
+                state.xp = data.user.xp ?? state.xp;
+                state.coins = data.user.coins ?? state.coins;
+                saveState();
+              } else state = loadState();
+            } catch { state = loadState(); }
+            connectRealtimeWS();
+            hideAuthOverlay();
+            refreshAllUI();
+            showToast(`Đăng nhập thành công! Chào ${data.user.username}`, 'success');
+            checkAndShowUserWarnings();
+          }).catch(() => {
+            err.textContent = 'Không kết nối được tới server!';
+            err.classList.remove('hidden');
+          });
+          return;
+        }
         const accs = getAccounts();
         const found = accs[u.toLowerCase()];
         if (!found || found.password !== p) {
@@ -9206,6 +9355,27 @@
       const btnGuest = document.getElementById('btn-guest-login');
       if (btnGuest) {
         btnGuest.onclick = () => {
+          const base = getServerApiBase();
+          if (base) {
+            fetch(base + '/api/auth/guest', { method: 'POST' })
+              .then(r => r.json().then(d => ({ ok: r.ok, d })))
+              .then(({ ok, d }) => {
+                if (!ok || !d.user) { showToast(d.error || 'Không tạo được tài khoản Khách.', 'error'); return; }
+                setJwtToken(d.token);
+                const accs = getAccounts();
+                accs[d.user.username.toLowerCase()] = { username: d.user.username, password: '', isGuest: true, createdAt: Date.now() };
+                saveAccounts(accs);
+                setCurrentUser(d.user.username);
+                state = loadState();
+                state.profile.name = d.user.username;
+                saveState();
+                connectRealtimeWS();
+                hideAuthOverlay();
+                refreshAllUI();
+                showToast(`Đã vào bằng tài khoản Khách ${d.user.username} (tự động xóa khi thoát).`, 'success');
+              }).catch(() => showToast('Lỗi kết nối server khi tạo Khách.', 'error'));
+            return;
+          }
           const accs = getAccounts();
           let guestName = '';
           for (let i = 0; i < 50; i++) {
@@ -9248,13 +9418,26 @@
       try {
         const saved = (localStorage.getItem('gt1_server_api_url') || '').trim();
         if (saved) return saved.replace(/\/+$/, '');
+        if (typeof location !== 'undefined' && /^https?:$/.test(location.protocol) && !location.hostname.includes('googleusercontent.com') && !location.hostname.includes('github.io')) {
+          return location.origin.replace(/\/+$/, '');
+        }
       } catch {}
       return '';
     }
+    function getJwtToken() {
+      try { return sessionStorage.getItem('gt1_jwt_v1') || localStorage.getItem('gt1_jwt_v1') || ''; } catch { return ''; }
+    }
+    function setJwtToken(tok) {
+      try {
+        if (tok) { sessionStorage.setItem('gt1_jwt_v1', tok); localStorage.setItem('gt1_jwt_v1', tok); }
+        else { sessionStorage.removeItem('gt1_jwt_v1'); localStorage.removeItem('gt1_jwt_v1'); }
+      } catch {}
+    }
     let __wsConn = null;
+    let __serverAdminAccounts = null;
     function connectRealtimeWS() {
       const base = getServerApiBase();
-      const token = (() => { try { return sessionStorage.getItem('gt1_jwt_v1') || localStorage.getItem('gt1_jwt_v1') || ''; } catch { return ''; } })();
+      const token = getJwtToken();
       if (!base || !token || typeof WebSocket === 'undefined') return;
       try {
         if (__wsConn) { __wsConn.close(); __wsConn = null; }
@@ -9273,20 +9456,64 @@
     }
     async function syncAdminFromServer(cb) {
       const base = getServerApiBase();
-      const token = (() => { try { return sessionStorage.getItem('gt1_jwt_v1') || localStorage.getItem('gt1_jwt_v1') || ''; } catch { return ''; } })();
-      if (!base || !token) { if (cb) cb(); return; }
+      const token = getJwtToken();
+      if (!base || !token) { __serverAdminAccounts = null; if (cb) cb(); return; }
       try {
         const res = await fetch(base + '/api/admin/accounts', { headers: { Authorization: 'Bearer ' + token } });
         if (res.ok) {
           const data = await res.json();
+          if (Array.isArray(data.accounts)) __serverAdminAccounts = data.accounts;
           const el = document.getElementById('comm-online-count');
           if (el && typeof data.onlineCount === 'number') el.textContent = String(data.onlineCount);
         }
       } catch {}
       if (cb) cb();
     }
+    let __stateSyncTimer = null;
+    function scheduleServerStateSync() {
+      const base = getServerApiBase();
+      const token = getJwtToken();
+      if (!base || !token || !currentUser) return;
+      if (__stateSyncTimer) clearTimeout(__stateSyncTimer);
+      __stateSyncTimer = setTimeout(() => {
+        fetch(base + '/api/state', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({
+            state,
+            xp: state.xp || 0,
+            coins: state.coins || 0,
+            duelWins: state.duelWins || 0,
+            displayName: state.profile?.name || currentUser,
+            bio: state.profile?.bio || ''
+          })
+        }).catch(() => {});
+      }, 800);
+    }
 
     function pulseOnlineHeartbeat() {
+      const base = getServerApiBase();
+      const token = getJwtToken();
+      if (base) {
+        if (token && currentUser) {
+          fetch(base + '/api/heartbeat', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token }
+          }).then(r => r.ok ? r.json() : null).then(d => {
+            if (d && typeof d.online === 'number') {
+              const el = document.getElementById('comm-online-count');
+              if (el) el.textContent = String(d.online);
+            }
+          }).catch(() => {});
+        } else {
+          fetch(base + '/api/health').then(r => r.ok ? r.json() : null).then(d => {
+            if (d && typeof d.online === 'number') {
+              const el = document.getElementById('comm-online-count');
+              if (el) el.textContent = String(d.online);
+            }
+          }).catch(() => {});
+        }
+      }
       try {
         if (!enforceCurrentUserValidity()) return 0;
         const hbKey = 'gt1_online_sessions_v1';
@@ -9301,7 +9528,7 @@
         localStorage.setItem(hbKey, JSON.stringify(map));
         const count = Object.keys(map).length;
         const commOnEl = document.getElementById('comm-online-count');
-        if (commOnEl) commOnEl.textContent = String(count);
+        if (commOnEl && !base) commOnEl.textContent = String(count);
         return count;
       } catch (e) {
         return 0;
@@ -9338,6 +9565,12 @@
     function cleanupGuestOnExit() {
       if (currentUser && isGuestUser(currentUser)) {
         const guest = currentUser;
+        const base = getServerApiBase(), token = getJwtToken();
+        if (base && token && navigator.sendBeacon) {
+          const blob = new Blob([JSON.stringify({ token })], { type: 'application/json' });
+          navigator.sendBeacon(base + '/api/auth/guest-logout', blob);
+        }
+        setJwtToken(null);
         setCurrentUser(null);
         deleteGuestAccount(guest);
       }

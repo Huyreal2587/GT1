@@ -48,7 +48,22 @@ function authMiddleware(req, res, next) {
 }
 
 // 0. Health & Frontend Entry
-app.get('/api/health', (req, res) => res.json({ ok: true, online: typeof onlineSockets !== 'undefined' ? onlineSockets.size : 0 }));
+const httpHeartbeats = new Map(); // userId -> lastSeenMs
+function getActiveOnlineCount() {
+  const now = Date.now();
+  const ids = new Set(onlineSockets.keys());
+  for (const [uid, ts] of httpHeartbeats.entries()) {
+    if (now - ts <= 25000) ids.add(uid);
+    else httpHeartbeats.delete(uid);
+  }
+  return ids.size;
+}
+app.get('/api/health', (req, res) => res.json({ ok: true, online: getActiveOnlineCount() }));
+app.post('/api/heartbeat', authMiddleware, (req, res) => {
+  httpHeartbeats.set(req.user.id, Date.now());
+  pool.query('UPDATE users SET last_seen_at = NOW() WHERE id = $1', [req.user.id]).catch(() => {});
+  res.json({ ok: true, online: getActiveOnlineCount() });
+});
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'giai_tich_1_ch1.html')));
 
 // 1. Auth: Register & Login
@@ -85,6 +100,9 @@ app.post('/api/auth/login', async (req, res) => {
     const u = rows[0];
     if (!u || !(await bcrypt.compare(String(password || ''), u.password_hash))) {
       return res.status(401).json({ error: 'Sai tên tài khoản hoặc mật khẩu.' });
+    }
+    if (u.banned) {
+      return res.status(403).json({ error: 'Tài khoản này đã bị Admin cấm truy cập cho đến khi được bỏ cấm!' });
     }
     const token = jwt.sign({ id: u.id, username: u.username, role: u.role }, JWT_SECRET, { expiresIn: '14d' });
     res.json({
@@ -123,10 +141,20 @@ app.post('/api/auth/guest', async (req, res) => {
   }
 });
 
-app.post('/api/auth/guest-logout', authMiddleware, async (req, res) => {
+app.post('/api/auth/guest-logout', async (req, res) => {
   try {
-    if (req.user.role === 'guest' || /^Guest\d{4}$/i.test(req.user.username)) {
-      await pool.query("DELETE FROM users WHERE id = $1 AND role = 'guest'", [req.user.id]);
+    const hdr = req.headers.authorization || '';
+    const token = hdr.startsWith('Bearer ') ? hdr.slice(7) : (req.body && req.body.token);
+    if (!token) return res.status(401).json({ error: 'Unauthorized' });
+    const decoded = jwt.verify(token, JWT_SECRET);
+    if (decoded.role === 'guest' || /^Guest\d{4}$/i.test(decoded.username)) {
+      httpHeartbeats.delete(decoded.id);
+      if (onlineSockets.has(decoded.id)) {
+        onlineSockets.get(decoded.id).forEach(s => { try { s.close(); } catch {} });
+        onlineSockets.delete(decoded.id);
+      }
+      await pool.query("DELETE FROM users WHERE id = $1 AND role = 'guest'", [decoded.id]);
+      broadcastOnlineCount();
     }
     res.json({ ok: true, deleted: true });
   } catch {
@@ -165,21 +193,68 @@ app.put('/api/state', authMiddleware, async (req, res) => {
 app.get('/api/admin/accounts', authMiddleware, async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền.' });
   try {
+    const now = Date.now();
     const { rows } = await pool.query(
-      `SELECT id, username, role, display_name, xp, coins, exam_score_ch1, duel_wins, last_seen_at
-       FROM users ORDER BY id DESC LIMIT 500`
+      `SELECT u.id, u.username, u.role, u.display_name, u.xp, u.coins, u.banned, u.exam_score_ch1, u.duel_wins, u.last_seen_at, us.state_json
+       FROM users u LEFT JOIN user_states us ON us.user_id = u.id
+       ORDER BY u.id DESC LIMIT 500`
     );
-    const list = rows.map(r => ({ ...r, online: onlineSockets.has(r.id) }));
-    res.json({ accounts: list, onlineCount: onlineSockets.size });
+    const list = rows.map(r => {
+      const hbTs = httpHeartbeats.get(r.id) || 0;
+      const isOnline = onlineSockets.has(r.id) || (now - hbTs <= 25000);
+      return { ...r, online: isOnline };
+    });
+    res.json({ accounts: list, onlineCount: getActiveOnlineCount() });
   } catch {
     res.status(500).json({ error: 'Lỗi tải danh sách tài khoản.' });
+  }
+});
+
+app.post('/api/admin/ban', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền.' });
+  try {
+    const { userId, banned } = req.body || {};
+    await pool.query("UPDATE users SET banned = $1 WHERE id = $2 AND role <> 'admin'", [Boolean(banned), Number(userId)]);
+    if (banned && onlineSockets.has(Number(userId))) {
+      onlineSockets.get(Number(userId)).forEach(s => { try { s.close(4003, 'Banned'); } catch {} });
+      onlineSockets.delete(Number(userId));
+      httpHeartbeats.delete(Number(userId));
+      broadcastOnlineCount();
+    }
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Không thể cập nhật trạng thái cấm.' });
+  }
+});
+
+app.post('/api/admin/resources', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền.' });
+  try {
+    const { userId, coins, xp, stateJson } = req.body || {};
+    await pool.query('UPDATE users SET coins = COALESCE($1, coins), xp = COALESCE($2, xp) WHERE id = $3', [coins, xp, Number(userId)]);
+    if (stateJson) {
+      await pool.query(
+        'INSERT INTO user_states (user_id, state_json) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET state_json = $2, updated_at = NOW()',
+        [Number(userId), stateJson]
+      );
+    }
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Không thể cập nhật tài nguyên.' });
   }
 });
 
 app.delete('/api/admin/accounts/:id', authMiddleware, async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền.' });
   try {
-    await pool.query("DELETE FROM users WHERE id = $1 AND role <> 'admin'", [Number(req.params.id)]);
+    const uid = Number(req.params.id);
+    httpHeartbeats.delete(uid);
+    if (onlineSockets.has(uid)) {
+      onlineSockets.get(uid).forEach(s => { try { s.close(); } catch {} });
+      onlineSockets.delete(uid);
+      broadcastOnlineCount();
+    }
+    await pool.query("DELETE FROM users WHERE id = $1 AND role <> 'admin'", [uid]);
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: 'Không thể xóa tài khoản.' });
@@ -212,7 +287,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 const onlineSockets = new Map(); // userId -> Set<ws>
 
 function broadcastOnlineCount() {
-  const payload = JSON.stringify({ type: 'online_count', count: onlineSockets.size });
+  const payload = JSON.stringify({ type: 'online_count', count: getActiveOnlineCount() });
   wss.clients.forEach((client) => {
     if (client.readyState === 1) client.send(payload);
   });
@@ -269,7 +344,19 @@ async function initSchema() {
     if (fs.existsSync(sqlPath) && process.env.DATABASE_URL) {
       const sql = fs.readFileSync(sqlPath, 'utf8');
       await pool.query(sql);
-      console.log('Database schema initialized.');
+      await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS banned BOOLEAN NOT NULL DEFAULT FALSE');
+      const adminHash = await bcrypt.hash('123456789', 10);
+      const { rows: admRows } = await pool.query(
+        `INSERT INTO users (username, password_hash, role, display_name, coins)
+         VALUES ('Admin', $1, 'admin', 'Admin', 999999)
+         ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'admin'
+         RETURNING id`,
+        [adminHash]
+      );
+      if (admRows[0]) {
+        await pool.query('INSERT INTO user_states (user_id, state_json) VALUES ($1, $2) ON CONFLICT DO NOTHING', [admRows[0].id, {}]);
+      }
+      console.log('Database schema initialized & Admin seeded.');
     }
   } catch (err) {
     console.error('Schema init warning:', err.message);

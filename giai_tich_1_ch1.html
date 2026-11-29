@@ -7856,7 +7856,9 @@
         if (typeof pulseOnlineHeartbeat === 'function') {
           activeCount = Math.max(activeCount, pulseOnlineHeartbeat());
         }
-        commOnEl.textContent = String(activeCount);
+        if (!getServerApiBase()) {
+          commOnEl.textContent = String(activeCount);
+        }
       }
 
       const fl = document.getElementById('friends-list');
@@ -9495,14 +9497,28 @@
       const base = getServerApiBase();
       const token = getJwtToken();
       if (base) {
+        if (currentUser && !token) {
+          setCurrentUser(null);
+          showAuthOverlay();
+          showToast('Vui lòng đăng nhập lại để kết nối đồng bộ Server!', 'info');
+          return 0;
+        }
         if (token && currentUser) {
           fetch(base + '/api/heartbeat', {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + token }
-          }).then(r => r.ok ? r.json() : null).then(d => {
+          }).then(r => {
+            if (r.status === 401) {
+              setJwtToken(null);
+              setCurrentUser(null);
+              showAuthOverlay();
+              return null;
+            }
+            return r.ok ? r.json() : null;
+          }).then(d => {
             if (d && typeof d.online === 'number') {
               const el = document.getElementById('comm-online-count');
-              if (el) el.textContent = String(d.online);
+              if (el) el.textContent = String(Math.max(1, d.online));
             }
           }).catch(() => {});
         } else {

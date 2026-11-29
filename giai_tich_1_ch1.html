@@ -9176,7 +9176,12 @@
         });
         return;
       }
-      const items = SHOP_ITEMS.filter(i => i.stall === activeShopStall);
+      const getRarityRank = (it) => it.gachaOnly ? 5 : (it.price >= 240 ? 4 : (it.price >= 160 ? 3 : (it.price >= 90 ? 2 : 1)));
+      const items = SHOP_ITEMS.filter(i => i.stall === activeShopStall).sort((a, b) => {
+        const rd = getRarityRank(b) - getRarityRank(a);
+        if (rd !== 0) return rd;
+        return (b.price || 0) - (a.price || 0);
+      });
       grid.innerHTML = items.map(item => {
         const owned = state.ownedItems.includes(item.id);
         const invCount = state.inventory[item.id] || 0;

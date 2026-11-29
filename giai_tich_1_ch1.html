@@ -123,6 +123,13 @@
     .gacha-spin-rev { animation: gachaSpinRev 5.5s linear infinite; }
     .gacha-charge { animation: gachaCharge 0.65s ease-in-out infinite; }
     .gacha-pop { animation: gachaPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    #tab-community .glass { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: rgba(15, 23, 42, 0.92); }
+    html:not(.dark) #tab-community .glass { background: rgba(255, 255, 255, 0.95); }
+    #squad-chat-messages, #friends-list, #league-list, #qa-list, #adm-accounts-scroll {
+      overscroll-behavior: contain;
+      transform: translateZ(0);
+      contain: content;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen transition-colors duration-300">

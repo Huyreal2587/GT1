@@ -2,7 +2,7 @@
 
 **CalcQuest MI1111** là nền tảng web học tập tương tác môn **Giải Tích 1** (theo chuẩn đề cương HUST MI1111), kết hợp giữa hệ thống học liệu chuẩn hóa, trực quan hóa đồ thị, cơ chế trò chơi hóa (Gamification), tâm lý học giáo dục và tương tác cộng đồng theo thời gian thực.
 
-- **Live Demo:** https://www.google.com/search?q=https://calcquest-mi1111.onrender.com
+- **Live Demo:** [https://www.google.com/search?q=https://calcquest-mi1111.onrender.com](https://sites.google.com/view/calcquest-mi1111-gami/full-page-embed)
 - **Phạm vi học thuật:** Trọn bộ **3 Chương** (14 chuyên đề + 3 màn Đấu Trùm = 17 chặng học).
 
 ---
